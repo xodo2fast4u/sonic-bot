@@ -1,16 +1,39 @@
 import { container } from '../../core/container.js';
 import { DatabaseError, QueryError } from '../../core/errors.js';
+import { getErrorMessage } from '../../utils/error-message.js';
+
+/**
+ * @typedef {{timer: (name: string) => import('../../../types/index.js').Timer,
+ *   debug: (message: unknown, ...args: unknown[]) => void,
+ *   info: (message: unknown, ...args: unknown[]) => void,
+ *   warn: (message: unknown, ...args: unknown[]) => void}} RepositoryLogger
+ * @typedef {import('../../../types/sqlite-database.js').SqliteValue} SqliteValue
+ */
+
+/** @param {unknown} value @returns {value is SqliteValue} */
+const isSqliteValue = (value) =>
+  value === null ||
+  typeof value === 'string' ||
+  typeof value === 'number' ||
+  typeof value === 'bigint' ||
+  value instanceof Uint8Array;
+
+/** @param {unknown} value @returns {SqliteValue} */
+const requireSqliteValue = (value) => {
+  if (!isSqliteValue(value)) throw new TypeError('Unsupported SQLite query parameter');
+  return value;
+};
 
 export class BaseRepository {
   /** @param {string} tableName */
   constructor(tableName) {
     /** @type {string} */
     this.tableName = tableName;
-    /** @type {any|null} */
+    /** @type {import('../connection-pool.js').ConnectionPool|null} */
     this.connectionPool = null;
-    /** @type {any|null} */
+    /** @type {RepositoryLogger|null} */
     this.logger = null;
-    /** @type {any|null} */
+    /** @type {import('../../cache/cache-manager.js').CacheManager|null} */
     this.cache = null;
   }
 
@@ -20,74 +43,84 @@ export class BaseRepository {
     this.cache = container.resolve('cache');
   }
 
-  /** @param {string} query @param {any[]} [params] @param {string} [operation] @returns {Promise<any>} */
+  getLogger() {
+    if (!this.logger) throw new Error('Repository logger is not initialized');
+    return this.logger;
+  }
+
+  getConnectionPool() {
+    if (!this.connectionPool) throw new Error('Repository connection pool is not initialized');
+    return this.connectionPool;
+  }
+
+  getCache() {
+    if (!this.cache) throw new Error('Repository cache is not initialized');
+    return this.cache;
+  }
+
+  /** @param {string} query @param {SqliteValue[]} [params] @param {string} [operation] @returns {Promise<{changes: number, lastInsertRowid: number|bigint}>} */
   async execute(query, params = [], operation = 'execute') {
-    const timer = this.logger.timer(`db:${operation}`);
+    const timer = this.getLogger().timer(`db:${operation}`);
 
     try {
-      const result = await this.connectionPool.execute(query, params);
+      const result = await this.getConnectionPool().execute(query, params);
       timer.end(true, { table: this.tableName, query: query.substring(0, 100) });
       return result;
     } catch (error) {
-      const err = /** @type {any} */ (error);
-      timer.end(false, { table: this.tableName, error: err?.message });
-      throw new QueryError(err?.message || String(err), query, params);
+      timer.end(false, { table: this.tableName, error: getErrorMessage(error) });
+      throw new QueryError(getErrorMessage(error), query, params);
     }
   }
 
-  /** @param {string} query @param {any[]} [params] @param {string} [operation] @returns {Promise<any>} */
+  /** @param {string} query @param {SqliteValue[]} [params] @param {string} [operation] @returns {Promise<unknown>} */
   async get(query, params = [], operation = 'get') {
-    const timer = this.logger.timer(`db:${operation}`);
+    const timer = this.getLogger().timer(`db:${operation}`);
 
     try {
-      const result = await this.connectionPool.get(query, params);
+      const result = await this.getConnectionPool().get(query, params);
       timer.end(true, { table: this.tableName, query: query.substring(0, 100) });
       return result;
     } catch (error) {
-      const err = /** @type {any} */ (error);
-      timer.end(false, { table: this.tableName, error: err?.message });
-      throw new QueryError(err?.message || String(err), query, params);
+      timer.end(false, { table: this.tableName, error: getErrorMessage(error) });
+      throw new QueryError(getErrorMessage(error), query, params);
     }
   }
 
-  /** @param {string} query @param {any[]} [params] @param {string} [operation] @returns {Promise<any>} */
+  /** @param {string} query @param {SqliteValue[]} [params] @param {string} [operation] @returns {Promise<unknown[]>} */
   async all(query, params = [], operation = 'all') {
-    const timer = this.logger.timer(`db:${operation}`);
+    const timer = this.getLogger().timer(`db:${operation}`);
 
     try {
-      const result = await this.connectionPool.all(query, params);
+      const result = await this.getConnectionPool().all(query, params);
       timer.end(true, { table: this.tableName, query: query.substring(0, 100) });
       return result;
     } catch (error) {
-      const err = /** @type {any} */ (error);
-      timer.end(false, { table: this.tableName, error: err?.message });
-      throw new QueryError(err?.message || String(err), query, params);
+      timer.end(false, { table: this.tableName, error: getErrorMessage(error) });
+      throw new QueryError(getErrorMessage(error), query, params);
     }
   }
 
-  /** @param {any} callback @returns {Promise<any>} */
+  /** @template T @param {() => Promise<T>} callback @returns {Promise<T>} */
   async transaction(callback) {
-    const timer = this.logger.timer('db:transaction');
+    const timer = this.getLogger().timer('db:transaction');
 
     try {
-      const result = await this.connectionPool.transaction(callback);
+      const result = await this.getConnectionPool().transaction(callback);
       timer.end(true, { table: this.tableName });
       return result;
     } catch (error) {
-      const err = /** @type {any} */ (error);
-      timer.end(false, { table: this.tableName, error: err?.message });
-      throw new DatabaseError(`Transaction failed: ${err?.message || String(err)}`);
+      throw new DatabaseError(`Transaction failed: ${getErrorMessage(error)}`);
     }
   }
 
-  /** @param {string|number} id @param {boolean} [useCache] @returns {Promise<any>} */
+  /** @param {string|number} id @param {boolean} [useCache] @returns {Promise<unknown>} */
   async findById(id, useCache = true) {
     const cacheKey = `${this.tableName}:${id}`;
 
     if (useCache) {
-      const cached = await this.cache.get(cacheKey);
+      const cached = await this.getCache().get(cacheKey);
       if (cached) {
-        this.logger.debug(`Cache hit for ${cacheKey}`);
+        this.getLogger().debug(`Cache hit for ${cacheKey}`);
         return cached;
       }
     }
@@ -96,13 +129,13 @@ export class BaseRepository {
     const result = await this.get(query, [id], 'findById');
 
     if (useCache && result) {
-      await this.cache.set(cacheKey, result, 300);
+      await this.getCache().set(cacheKey, result, 300);
     }
 
     return result;
   }
 
-  /** @param {any} [conditions] @param {boolean} [useCache] @returns {Promise<any>} */
+  /** @param {Record<string, unknown>} [conditions] @param {boolean} [useCache] @returns {Promise<unknown>} */
   async findOne(conditions = {}, useCache = true) {
     const { where, params } = this.buildWhereClause(conditions);
     const query = `SELECT * FROM ${this.tableName} ${where} LIMIT 1`;
@@ -110,9 +143,9 @@ export class BaseRepository {
     const cacheKey = useCache ? `${this.tableName}:one:${JSON.stringify(conditions)}` : null;
 
     if (useCache && cacheKey) {
-      const cached = await this.cache.get(cacheKey);
+      const cached = await this.getCache().get(cacheKey);
       if (cached) {
-        this.logger.debug(`Cache hit for ${cacheKey}`);
+        this.getLogger().debug(`Cache hit for ${cacheKey}`);
         return cached;
       }
     }
@@ -120,16 +153,16 @@ export class BaseRepository {
     const result = await this.get(query, params, 'findOne');
 
     if (useCache && cacheKey && result) {
-      await this.cache.set(cacheKey, result, 300);
+      await this.getCache().set(cacheKey, result, 300);
     }
 
     return result;
   }
 
-  /** @param {any} [conditions] @param {any} [options] @returns {Promise<any>} */
+  /** @param {Record<string, unknown>} [conditions] @param {{orderBy?: string, limit?: number, offset?: number}} [options] @returns {Promise<unknown[]>} */
   async findMany(conditions = {}, options = {}) {
     const { where, params } = this.buildWhereClause(conditions);
-    const { orderBy, limit, offset } = /** @type {any} */ (options);
+    const { orderBy, limit, offset } = options;
 
     let query = `SELECT * FROM ${this.tableName} ${where}`;
 
@@ -148,11 +181,11 @@ export class BaseRepository {
     return await this.all(query, params, 'findMany');
   }
 
-  /** @param {Record<string, any>} data @returns {Promise<any>} */
+  /** @param {Record<string, unknown>} data @returns {Promise<{changes: number, lastInsertRowid: number|bigint}>} */
   async create(data) {
     const fields = Object.keys(data);
     const placeholders = fields.map(() => '?').join(', ');
-    const values = Object.values(data);
+    const values = Object.values(data).map(requireSqliteValue);
 
     const query = `INSERT INTO ${this.tableName} (${fields.join(', ')}) VALUES (${placeholders})`;
     const result = await this.execute(query, values, 'create');
@@ -162,38 +195,38 @@ export class BaseRepository {
     return result;
   }
 
-  /** @param {string|number} id @param {Record<string, any>} data @returns {Promise<any>} */
+  /** @param {string|number} id @param {Record<string, unknown>} data @returns {Promise<{changes: number, lastInsertRowid: number|bigint}>} */
   async update(id, data) {
     const fields = Object.keys(data);
     const setClause = fields.map((field) => `${field} = ?`).join(', ');
-    const values = [...Object.values(data), id];
+    const values = [...Object.values(data).map(requireSqliteValue), id];
 
     const query = `UPDATE ${this.tableName} SET ${setClause} WHERE id = ?`;
     const result = await this.execute(query, values, 'update');
 
-    await this.cache.delete(`${this.tableName}:${id}`);
+    await this.getCache().delete(`${this.tableName}:${id}`);
     await this.clearCache();
 
     return result;
   }
 
-  /** @param {string|number} id @returns {Promise<any>} */
+  /** @param {string|number} id @returns {Promise<unknown>} */
   async delete(id) {
     const query = `DELETE FROM ${this.tableName} WHERE id = ?`;
     const result = await this.execute(query, [id], 'delete');
 
-    await this.cache.delete(`${this.tableName}:${id}`);
+    await this.getCache().delete(`${this.tableName}:${id}`);
     await this.clearCache();
 
     return result;
   }
 
-  /** @param {any} conditions @param {any} data @returns {Promise<any>} */
+  /** @param {Record<string, unknown>} conditions @param {Record<string, unknown>} data @returns {Promise<{changes: number, lastInsertRowid: number|bigint}>} */
   async updateMany(conditions, data) {
     const { where, params: whereParams } = this.buildWhereClause(conditions);
     const fields = Object.keys(data);
     const setClause = fields.map((field) => `${field} = ?`).join(', ');
-    const values = [...Object.values(data), ...whereParams];
+    const values = [...Object.values(data).map(requireSqliteValue), ...whereParams];
 
     const query = `UPDATE ${this.tableName} SET ${setClause} ${where}`;
     const result = await this.execute(query, values, 'updateMany');
@@ -203,7 +236,7 @@ export class BaseRepository {
     return result;
   }
 
-  /** @param {any} conditions @returns {Promise<any>} */
+  /** @param {Record<string, unknown>} conditions @returns {Promise<{changes: number, lastInsertRowid: number|bigint}>} */
   async deleteMany(conditions) {
     const { where, params } = this.buildWhereClause(conditions);
     const query = `DELETE FROM ${this.tableName} ${where}`;
@@ -214,24 +247,24 @@ export class BaseRepository {
     return result;
   }
 
-  /** @param {any} [conditions] @returns {Promise<number>} */
+  /** @param {Record<string, unknown>} [conditions] @returns {Promise<number>} */
   async count(conditions = {}) {
     const { where, params } = this.buildWhereClause(conditions);
     const query = `SELECT COUNT(*) as count FROM ${this.tableName} ${where}`;
 
-    const result = await this.get(query, params, 'count');
+    const result = /** @type {{count:number}|undefined} */ (await this.get(query, params, 'count'));
     return result ? result.count : 0;
   }
 
-  /** @param {any} conditions @returns {Promise<boolean>} */
+  /** @param {Record<string, unknown>} conditions @returns {Promise<boolean>} */
   async exists(conditions) {
     const count = await this.count(conditions);
     return count > 0;
   }
 
-  /** @param {any} [conditions] @returns {{where:string,params:any[]}} */
+  /** @param {Record<string, unknown>} [conditions] @returns {{where:string,params:SqliteValue[]}} */
   buildWhereClause(conditions = {}) {
-    const keys = Object.keys(/** @type {any} */ (conditions));
+    const keys = Object.keys(conditions);
 
     if (keys.length === 0) {
       return { where: '', params: [] };
@@ -271,16 +304,16 @@ export class BaseRepository {
       })
       .join(' AND ');
 
-    /** @type {any[]} */
+    /** @type {SqliteValue[]} */
     const params = [];
     keys.forEach((key) => {
       const value = conditions[key];
       if (Array.isArray(value)) {
-        params.push(...value);
+        params.push(...value.map(requireSqliteValue));
       } else if (value !== null && typeof value === 'object') {
-        params.push(...Object.values(value));
+        params.push(...Object.values(value).map(requireSqliteValue));
       } else {
-        params.push(value);
+        params.push(requireSqliteValue(value));
       }
     });
 
@@ -295,28 +328,30 @@ export class BaseRepository {
     if (!this.cache) return;
 
     try {
-      const cacheKeys = await this.cache.keys(`${this.tableName}:*`);
+      const cacheKeys = await this.getCache().keys(`${this.tableName}:*`);
 
       if (cacheKeys.length === 0) {
-        this.logger.debug(`No cache entries found for table: ${this.tableName}`);
+        this.getLogger().debug(`No cache entries found for table: ${this.tableName}`);
         return;
       }
 
       for (const key of cacheKeys) {
-        await this.cache.delete(key);
+        await this.getCache().delete(key);
       }
 
-      this.logger.info(`Cleared ${cacheKeys.length} cache entries for table: ${this.tableName}`, {
-        clearedKeys: cacheKeys.length,
-        tableName: this.tableName,
-      });
+      this.getLogger().info(
+        `Cleared ${cacheKeys.length} cache entries for table: ${this.tableName}`,
+        {
+          clearedKeys: cacheKeys.length,
+          tableName: this.tableName,
+        },
+      );
     } catch (error) {
-      const err = /** @type {any} */ (error);
-      this.logger.warn('Failed to clear cache', {
+      this.getLogger().warn('Failed to clear cache', {
         table: this.tableName,
-        error: err?.message || String(err),
+        error: getErrorMessage(error),
       });
-      throw err;
+      throw error;
     }
   }
 

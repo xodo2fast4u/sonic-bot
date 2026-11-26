@@ -74,20 +74,27 @@ export default {
       `⚔️ *${attackerMention} challenges ${defenderMention}...*\nThe arena is loading their stats.`,
       mentions,
     );
+    if (!battleMessage) {
+      return text(`${e.cross} Could not start the battle message.`);
+    }
     const result = simulateCombat(attacker, defender);
 
     if (result.isDraw) {
-      return send.edit(
+      await send.edit(
         sonic,
         msg,
         battleMessage.key,
         `⚔️ *BATTLE DRAW*\n${attackerMention} and ${defenderMention} fought to a draw.\n\n🤝 The cosmos remains intact.`,
         mentions,
       );
+      return;
     }
 
     const winner = result.winner;
     const loser = result.loser;
+    if (!winner || !loser) {
+      return text(`${e.cross} The battle did not produce a winner.`);
+    }
     const winnerNum = jid.fromUser(String(winner.user_id));
     const loserNum = jid.fromUser(String(loser.user_id));
 
@@ -105,8 +112,8 @@ export default {
     const finalXp = Math.floor((random(50, 100) + defenderLevel * 5) * gapFactor * xpBoostFactor);
 
     recordCombatResult(winnerNum, loserNum, totalPurse, {
-      wonItem: result.itemWon,
-      destroyedItem: result.itemDestroyed,
+      wonItem: result.itemWon ?? undefined,
+      destroyedItem: result.itemDestroyed ?? undefined,
     });
 
     if (!winner.isGod) {

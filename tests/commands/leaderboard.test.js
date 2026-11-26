@@ -1,22 +1,32 @@
 import { jest } from '@jest/globals';
+import { fileURLToPath } from 'node:url';
 
 const mockGetLeaderboard = jest.fn();
 const mockGetCombatLeaderboard = jest.fn();
 
-jest.unstable_mockModule('../../src/config/config.js', () => ({
-  emoji: { cross: 'X' },
-}));
-jest.unstable_mockModule('../../src/database/database.js', () => ({
-  getLeaderboard: mockGetLeaderboard,
-  getCombatLeaderboard: mockGetCombatLeaderboard,
-  getUser: jest.fn(),
-  hasItem: jest.fn(),
-}));
-jest.unstable_mockModule('../../src/utils/utils.js', () => ({
-  jid: {},
-  send: {},
-  resolveSender: jest.fn(),
-}));
+jest.unstable_mockModule(
+  fileURLToPath(new URL('../../src/config/config.js', import.meta.url)),
+  () => ({
+    emoji: { cross: 'X' },
+  }),
+);
+jest.unstable_mockModule(
+  fileURLToPath(new URL('../../src/database/database.js', import.meta.url)),
+  () => ({
+    getLeaderboard: mockGetLeaderboard,
+    getCombatLeaderboard: mockGetCombatLeaderboard,
+    getUser: jest.fn(),
+    hasItem: jest.fn(),
+  }),
+);
+jest.unstable_mockModule(
+  fileURLToPath(new URL('../../src/utils/utils.js', import.meta.url)),
+  () => ({
+    jid: {},
+    send: {},
+    resolveSender: jest.fn(),
+  }),
+);
 
 const leaderboardCommand = (await import('../../src/commands/economy/leaderboard.js')).default;
 

@@ -9,19 +9,52 @@ import { getErrorMessage } from '../utils/error-message.js';
 import { isOwner, jid, send } from '../utils/utils.js';
 import { isUserBanned } from '../services/ban-service.js';
 
+/**
+ * @typedef {import('../../types/index.js').Command} RouterCommand
+ * @typedef {{
+ *   initialize?: () => Promise<void>,
+ *   get: (name: string) => Promise<RouterCommand|undefined>,
+ *   commands?: Map<string, RouterCommand>
+ * }} RouterCommandRegistry
+ * @typedef {{
+ *   initialize?: () => Promise<void>,
+ *   middlewares: Array<(context: import('../commands/middleware-pipeline.js').MiddlewareContext) => Promise<void>>,
+ *   execute: (context: import('../commands/middleware-pipeline.js').MiddlewareContext) => Promise<unknown>
+ * }} RouterMiddlewarePipeline
+ * @typedef {{ initialize?: () => Promise<void> }} RouterCooldownManager
+ * @typedef {{
+ *   info: (message: string, data?: Record<string, unknown>) => void,
+ *   error: (message: string, data?: unknown) => void,
+ *   withCorrelationId?: <T>(id: string, callback: () => Promise<T>) => Promise<T>
+ * }} RouterLogger
+ */
+
+/**
+ * @template T
+ * @param {T|null} dependency
+ * @param {string} name
+ * @returns {T}
+ */
+function requireDependency(dependency, name) {
+  if (!dependency) {
+    throw new Error(`Message router dependency '${name}' is not initialized`);
+  }
+  return dependency;
+}
+
 export class MessageRouter extends EventEmitter {
-  /** @param {{ commandRegistry?: any, middlewarePipeline?: any }} [options] */
+  /** @param {{ commandRegistry?: RouterCommandRegistry, middlewarePipeline?: RouterMiddlewarePipeline }} [options] */
   constructor(options = {}) {
     super();
-    /** @type {Array<(context: any) => Promise<boolean|void>>} */
+    /** @type {Array<(context: import('../commands/middleware-pipeline.js').MiddlewareContext) => Promise<boolean|void>>} */
     this.middlewares = [];
-    /** @type {any|null} */
+    /** @type {RouterCommandRegistry|null} */
     this.commandRegistry = options.commandRegistry || null;
-    /** @type {any|null} */
+    /** @type {RouterMiddlewarePipeline|null} */
     this.middlewarePipeline = options.middlewarePipeline || null;
-    /** @type {any|null} */
+    /** @type {RouterCooldownManager|null} */
     this.cooldownManager = null;
-    /** @type {any|null} */
+    /** @type {RouterLogger|null} */
     this.logger = null;
     this.initialized = false;
   }
@@ -34,22 +67,22 @@ export class MessageRouter extends EventEmitter {
     this.commandRegistry ||= container.resolve('commandRegistry');
     this.middlewarePipeline ||= container.resolve('middlewarePipeline');
 
-    await this.cooldownManager.initialize?.();
-    await this.commandRegistry.initialize?.();
-    await this.middlewarePipeline.initialize?.();
+    await requireDependency(this.cooldownManager, 'cooldownManager').initialize?.();
+    await requireDependency(this.commandRegistry, 'commandRegistry').initialize?.();
+    await requireDependency(this.middlewarePipeline, 'middlewarePipeline').initialize?.();
 
-    this.middlewares = this.middlewarePipeline.middlewares;
+    this.middlewares = requireDependency(this.middlewarePipeline, 'middlewarePipeline').middlewares;
     this.initialized = true;
-    this.logger.info('MessageRouter initialized');
+    requireDependency(this.logger, 'logger').info('MessageRouter initialized');
   }
 
-  /** @param {(context: any) => Promise<boolean|void>} middleware */
+  /** @param {(context: import('../commands/middleware-pipeline.js').MiddlewareContext) => Promise<boolean|void>} middleware */
   use(middleware) {
     this.middlewares.push(middleware);
     return this;
   }
 
-  /** @param {any} sonic @param {import('../../types/index.js').WhatsAppMessage} msg */
+  /** @param {import('baileys').WASocket} sonic @param {import('../../types/index.js').WhatsAppMessage} msg */
   async processMessage(sonic, msg) {
     await this.initialize();
 
@@ -62,8 +95,9 @@ export class MessageRouter extends EventEmitter {
 
     try {
       const process = () => this.processCommand(context);
-      if (typeof this.logger.withCorrelationId === 'function') {
-        await this.logger.withCorrelationId(context.correlationId, process);
+      const logger = requireDependency(this.logger, 'logger');
+      if (typeof logger.withCorrelationId === 'function') {
+        await logger.withCorrelationId(context.correlationId, process);
       } else {
         await process();
       }
@@ -72,7 +106,7 @@ export class MessageRouter extends EventEmitter {
     }
   }
 
-  /** @param {{ sonic: any; msg: import('../../types/index.js').WhatsAppMessage; correlationId: string }} context */
+  /** @param {{ sonic: import('baileys').WASocket; msg: import('../../types/index.js').WhatsAppMessage; correlationId: string }} context */
   async processCommand(context) {
     const { sonic, msg, correlationId } = context;
 
@@ -95,7 +129,9 @@ export class MessageRouter extends EventEmitter {
       return;
     }
 
-    const command = await this.commandRegistry.get(cmdName?.toLowerCase());
+    const command = await requireDependency(this.commandRegistry, 'commandRegistry').get(
+      cmdName.toLowerCase(),
+    );
     if (!command) {
       return;
     }
@@ -106,7 +142,9 @@ export class MessageRouter extends EventEmitter {
     middlewareContext.set('commandName', cmdName);
 
     try {
-      await this.middlewarePipeline.execute(middlewareContext);
+      await requireDependency(this.middlewarePipeline, 'middlewarePipeline').execute(
+        middlewareContext,
+      );
       if (!middlewareContext.stopped) {
         this.emit('command:executed', {
           command: cmdName,
@@ -115,7 +153,9 @@ export class MessageRouter extends EventEmitter {
         });
       }
     } catch (error) {
-      this.logger.error(`Command execution failed [${cmdName}]:`, getErrorMessage(error));
+      requireDependency(this.logger, 'logger').error(`Command execution failed [${cmdName}]:`, {
+        error: getErrorMessage(error),
+      });
       await this.sendError(sonic, msg, error);
       this.emit('command:error', {
         command: cmdName,
@@ -161,45 +201,61 @@ export class MessageRouter extends EventEmitter {
     return botConfig.prefix;
   }
 
-  /** @param {import('../../types/index.js').WhatsAppMessage} msg @param {any} [sonic] */
+  /** @param {import('../../types/index.js').WhatsAppMessage} msg @param {import('baileys').WASocket} [sonic] */
   resolveSender(msg, sonic) {
     const sender = jid.getSender(msg, sonic) || msg.key.participant || msg.key.remoteJid;
     return typeof sender === 'string' ? sender : '';
   }
 
-  /** @param {any} sonic @param {import('../../types/index.js').WhatsAppMessage} msg */
+  /** @param {import('baileys').WASocket} sonic @param {import('../../types/index.js').WhatsAppMessage} msg */
   createHelpers(sonic, msg) {
     return {
       /** @param {string} message */
-      text: (message) => send.text(sonic, msg, message),
+      text: async (message) => {
+        await send.text(sonic, msg, message);
+      },
       /** @param {string} text @param {string[]} mentions */
-      mention: (text, mentions) => send.mention(sonic, msg, text, mentions),
+      mention: async (text, mentions) => {
+        await send.mention(sonic, msg, text, mentions);
+      },
       /** @param {string} displayName @param {string[]} phoneNumbers */
-      contact: (displayName, phoneNumbers) => send.contact(sonic, msg, displayName, phoneNumbers),
-      /** @param {string} emoji @param {any} [key] */
-      react: (emoji, key) => send.react(sonic, msg, emoji, key),
-      /** @param {any} key @param {string} text */
-      edit: (key, text) => send.edit(sonic, msg, key, text),
+      contact: async (displayName, phoneNumbers) => {
+        await send.contact(sonic, msg, displayName, phoneNumbers);
+      },
+      /** @param {string} emoji @param {import('baileys').WAMessageKey} [key] */
+      react: async (emoji, key) => {
+        await send.react(sonic, msg, emoji, key);
+      },
+      /** @param {import('baileys').WAMessageKey} key @param {string} text */
+      edit: async (key, text) => {
+        await send.edit(sonic, msg, key, text);
+      },
       /** @param {string|Buffer} source @param {string} [caption] @param {string} [mimetype] @param {string[]} [mentions] */
-      image: (source, caption, mimetype, mentions) =>
-        send.image(sonic, msg, source, caption, mimetype, mentions),
+      image: async (source, caption, mimetype, mentions) => {
+        await send.image(sonic, msg, source, caption, mimetype, mentions);
+      },
       /** @param {Buffer} sticker */
-      sticker: (sticker) => send.sticker(sonic, msg, sticker),
+      sticker: async (sticker) => {
+        await send.sticker(sonic, msg, sticker);
+      },
       /** @param {Buffer} audio @param {Uint8Array} waveform @param {number} seconds */
-      voice: (audio, waveform, seconds) => send.voice(sonic, msg, audio, waveform, seconds),
+      voice: async (audio, waveform, seconds) => {
+        await send.voice(sonic, msg, audio, waveform, seconds);
+      },
       sonic,
       msg,
     };
   }
 
-  /** @param {any} sonic @param {import('../../types/index.js').WhatsAppMessage} msg @param {any} error */
+  /** @param {import('baileys').WASocket} sonic @param {import('../../types/index.js').WhatsAppMessage} msg @param {unknown} error */
   async sendError(sonic, msg, error) {
     await send.text(sonic, msg, `❌ Error: ${getErrorMessage(error)}`);
   }
 
-  /** @param {any} error @param {{ correlationId: string; msg: import('../../types/index.js').WhatsAppMessage }} context */
+  /** @param {unknown} error @param {{ correlationId: string; msg: import('../../types/index.js').WhatsAppMessage }} context */
   handleError(error, context) {
-    this.logger?.error('Message routing error:', getErrorMessage(error), {
+    this.logger?.error('Message routing error:', {
+      error: getErrorMessage(error),
       correlationId: context.correlationId,
       messageId: context.msg.key.id,
     });

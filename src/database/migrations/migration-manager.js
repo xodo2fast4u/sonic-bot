@@ -5,6 +5,7 @@ import { container } from '../../core/container.js';
 import { DatabaseError } from '../../core/errors.js';
 import { getErrorMessage } from '../../utils/error-message.js';
 
+/** @typedef {import('../connection-pool.js').ConnectionPool} ConnectionPool */
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
 export class Migration {
@@ -23,7 +24,7 @@ export class Migration {
   }
 
   /**
-   * @param {any} connectionPool
+   * @param {ConnectionPool} connectionPool
    * @param {'up'|'down'} [direction]
    */
   async execute(connectionPool, direction = 'up') {

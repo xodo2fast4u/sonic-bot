@@ -11,6 +11,7 @@ export default {
 
   run: async ({ text, sonic, msg }) => {
     const chatJid = msg.key.remoteJid;
+    if (!chatJid) return text(`${e.cross} Could not identify this chat.`);
     const sender = resolveSender(msg, sonic);
 
     const session = activeCrashGames.get(chatJid);

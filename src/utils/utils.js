@@ -15,7 +15,7 @@ import { getOwner } from '../config/config.js';
 import { state } from '../core/state.js';
 import { container } from '../core/container.js';
 
-/** @param {any} jidStr */
+/** @param {unknown} jidStr */
 const userDigitsFromJid = (jidStr) => {
   if (!jidStr || typeof jidStr !== 'string') return '';
   if (/^\d+$/.test(jidStr)) return jidStr;
@@ -24,60 +24,61 @@ const userDigitsFromJid = (jidStr) => {
   return (jidStr.split('@').shift() ?? '').replace(/[^0-9]/g, '') || '';
 };
 
-/** @param {any} value @returns {string} */
+/** @param {unknown} value @returns {string} */
 const stringJidFromValue = (value) => {
   if (typeof value === 'string') return value;
   if (!value || typeof value !== 'object') return '';
 
+  const record = /** @type {Record<string, unknown>} */ (value);
   for (const key of ['jid', 'id', 'phoneNumber']) {
-    if (typeof value[key] === 'string') return value[key];
+    if (typeof record[key] === 'string') return record[key];
   }
 
   return '';
 };
 
 export const jid = {
-  /** @param {any} rawJid */
-  decode: (rawJid) => jidDecode(rawJid),
+  /** @param {unknown} rawJid */
+  decode: (/** @type {string} */ rawJid) => jidDecode(rawJid),
 
-  /** @param {any} user @param {any} server @param {any} device @param {any} agent */
+  /** @param {string} user @param {Parameters<typeof jidEncode>[1]} server @param {number} [device] @param {number} [agent] */
   encode: (user, server, device, agent) => jidEncode(user, server, device, agent),
 
-  /** @param {any} num */
+  /** @param {string} num */
   toUser: (num) => jidEncode(num?.replace(/[^0-9]/g, ''), 's.whatsapp.net'),
 
   fromUser: userDigitsFromJid,
 
-  /** @param {any} jidStr */
+  /** @param {unknown} jidStr */
   isGroup: (jidStr) => typeof jidStr === 'string' && isJidGroup(jidStr),
 
-  /** @param {any} jidStr */
+  /** @param {unknown} jidStr */
   isPN: (jidStr) => typeof jidStr === 'string' && isPnUser(jidStr),
 
-  /** @param {any} jidStr */
+  /** @param {unknown} jidStr */
   isLID: (jidStr) => typeof jidStr === 'string' && isLidUser(jidStr),
 
-  /** @param {any} jidStr */
+  /** @param {unknown} jidStr */
   isNewsletter: (jidStr) => typeof jidStr === 'string' && isJidNewsletter(jidStr),
 
-  /** @param {any} jidStr */
+  /** @param {unknown} jidStr */
   isStatus: (jidStr) => typeof jidStr === 'string' && isJidStatusBroadcast(jidStr),
 
-  /** @param {any} jidStr */
+  /** @param {unknown} jidStr */
   isBot: (jidStr) => typeof jidStr === 'string' && isJidBot(jidStr),
 
-  /** @param {any} jidStr */
+  /** @param {unknown} jidStr */
   isMetaAI: (jidStr) => typeof jidStr === 'string' && isJidMetaAI(jidStr),
 
   /**
    * Determine the sender of a message. In groups, the participant field holds the sender.
    * LIDs provide an alternative JID (participantAlt/remoteJidAlt) which we use
    * to maintain consistency across different message sources.
-   * @param {any} msg
-   * @param {any} [sonic]
+   * @param {import('baileys').WAMessage} msg
+   * @param {import('baileys').WASocket} [sonic]
    */
   getSender: (msg, sonic) => {
-    const key = /** @type {any} */ (msg.key || {});
+    const key = msg.key || {};
 
     if (key.fromMe) {
       const ownJid = stringJidFromValue(sonic?.user?.id);
@@ -103,7 +104,7 @@ export const jid = {
     return candidate;
   },
 
-  /** @param {any} participant */
+  /** @param {{id?: string, phoneNumber?: string}} participant */
   getParticipantNumber: (participant) => {
     if (participant.phoneNumber) {
       return userDigitsFromJid(participant.phoneNumber);
@@ -111,7 +112,7 @@ export const jid = {
     return userDigitsFromJid(participant.id);
   },
 
-  /** @param {any} jidStr */
+  /** @param {string} jidStr */
   normalize: (jidStr) => {
     const normalized = jidNormalizedUser(jidStr) || '';
     const [user, server] = normalized.split('@');
@@ -119,7 +120,7 @@ export const jid = {
   },
 };
 
-/** @param {any} msg */
+/** @param {import('baileys').WAMessage} msg */
 export const getText = (msg) => {
   const m = extractMessageContent(msg.message);
   return (
@@ -143,9 +144,9 @@ export const getText = (msg) => {
  * group's participant list. WhatsApp does not send a PN alongside a plain
  * @mention the way it does for a quoted participant (quotedParticipantAlt),
  * so a mentioned LID can only be resolved against cached group metadata.
- * @param {any} lidJid
- * @param {any} sonic
- * @param {any} msg
+ * @param {string} lidJid
+ * @param {import('baileys').WASocket|undefined} sonic
+ * @param {import('baileys').WAMessage} msg
  */
 const resolveLidAgainstGroup = async (lidJid, sonic, msg) => {
   if (!sonic || typeof sonic.groupMetadata !== 'function') return lidJid;
@@ -156,14 +157,19 @@ const resolveLidAgainstGroup = async (lidJid, sonic, msg) => {
   try {
     const metadata = await sonic.groupMetadata(groupJid);
     const participant = metadata?.participants?.find(
-      (/** @type {any} */ p) =>
-        stringJidFromValue(p.id) === lidJid || stringJidFromValue(p.lid) === lidJid,
+      (p) =>
+        stringJidFromValue(p.id) === lidJid || ('lid' in p && stringJidFromValue(p.lid) === lidJid),
     );
 
+    const participantJid =
+      participant && 'jid' in participant && typeof participant.jid === 'string'
+        ? participant.jid
+        : undefined;
+    const participantId = stringJidFromValue(participant?.id);
     const resolved =
       participant?.phoneNumber ||
-      participant?.jid ||
-      (isPnUser(stringJidFromValue(participant?.id)) ? participant.id : undefined);
+      participantJid ||
+      (isPnUser(participantId) ? participantId : undefined);
     if (resolved && typeof resolved === 'string' && !isLidUser(resolved)) {
       return resolved;
     }
@@ -179,12 +185,12 @@ const resolveLidAgainstGroup = async (lidJid, sonic, msg) => {
  * of the quoted message. Pass sonic so a mentioned LID can be resolved to a real
  * phone number JID via the group's participant list, otherwise a mention in an
  * LID addressed group will return the LID instead of the user's number.
- * @param {any} msg
- * @param {any} [sonic]
+ * @param {import('baileys').WAMessage} msg
+ * @param {import('baileys').WASocket} [sonic]
  */
 export const getTarget = async (msg, sonic) => {
   const m = extractMessageContent(msg?.message);
-  const ctx = /** @type {IContextInfo|any} */ (m?.extendedTextMessage?.contextInfo);
+  const ctx = /** @type {IContextInfo|undefined} */ (m?.extendedTextMessage?.contextInfo);
 
   let target = null;
 
@@ -211,9 +217,9 @@ export const getTarget = async (msg, sonic) => {
 
 /**
  * Check if a given user JID is registered as the bot owner.
- * @param {any} userJid
- * @param {any} [sonic]
- * @param {any} [msg]
+ * @param {string|undefined} userJid
+ * @param {import('baileys').WASocket} [sonic]
+ * @param {import('baileys').WAMessage} [msg]
  */
 export const isOwner = (userJid, sonic, msg) => {
   const owner = process.env['OWNER_NUMBER']?.trim() || getOwner();
@@ -264,8 +270,8 @@ export const isOwner = (userJid, sonic, msg) => {
  * Resolve the sender of a message with fallback chain.
  * jid.getSender handles LID/group logic internally but this adds
  * an additional fallback for edge cases where the primary method fails.
- * @param {any} msg
- * @param {any} [sonic]
+ * @param {import('baileys').WAMessage} msg
+ * @param {import('baileys').WASocket} [sonic]
  */
 export const resolveSender = (msg, sonic) => {
   let sender = jid.getSender(msg, sonic) || msg.key.participant || msg.key.remoteJid;
@@ -276,6 +282,13 @@ export const resolveSender = (msg, sonic) => {
   }
 
   return typeof sender === 'string' ? sender : '';
+};
+
+/** @param {import('baileys').WAMessage} msg */
+const getRemoteJid = (msg) => {
+  const remoteJid = msg.key.remoteJid;
+  if (!remoteJid) throw new Error('Cannot send a message without a remote JID');
+  return remoteJid;
 };
 
 export const format = {
@@ -316,14 +329,14 @@ export const format = {
 };
 
 export const send = {
-  /** @param {any} sonic @param {any} msg @param {any} text */
-  text: (sonic, msg, text) => sonic.sendMessage(msg.key.remoteJid, { text }, { quoted: msg }),
+  /** @param {import('baileys').WASocket} sonic @param {import('baileys').WAMessage} msg @param {string} text */
+  text: (sonic, msg, text) => sonic.sendMessage(getRemoteJid(msg), { text }, { quoted: msg }),
 
-  /** @param {any} sonic @param {any} msg @param {any} text @param {any[]} mentions */
+  /** @param {import('baileys').WASocket} sonic @param {import('baileys').WAMessage} msg @param {string} text @param {string[]} mentions */
   mention: (sonic, msg, text, mentions) =>
-    sonic.sendMessage(msg.key.remoteJid, { text, mentions }, { quoted: msg }),
+    sonic.sendMessage(getRemoteJid(msg), { text, mentions }, { quoted: msg }),
 
-  /** @param {any} sonic @param {any} msg @param {string} displayName @param {string[]} phoneNumbers */
+  /** @param {import('baileys').WASocket} sonic @param {import('baileys').WAMessage} msg @param {string} displayName @param {string[]} phoneNumbers */
   contact: (sonic, msg, displayName, phoneNumbers) => {
     const contacts = phoneNumbers
       .map((phoneNumber) => String(phoneNumber).replace(/[^0-9]/g, ''))
@@ -340,7 +353,7 @@ export const send = {
       }));
 
     return sonic.sendMessage(
-      msg.key.remoteJid,
+      getRemoteJid(msg),
       {
         contacts: {
           displayName,
@@ -351,31 +364,31 @@ export const send = {
     );
   },
 
-  /** @param {any} sonic @param {any} msg @param {any} key @param {any} text @param {any[]} [mentions] */
+  /** @param {import('baileys').WASocket} sonic @param {import('baileys').WAMessage} msg @param {import('baileys').WAMessage['key']} key @param {string} text @param {string[]} [mentions] */
   edit: (sonic, msg, key, text, mentions = []) =>
-    sonic.sendMessage(msg.key.remoteJid, {
+    sonic.sendMessage(getRemoteJid(msg), {
       text,
       edit: key,
       ...(mentions.length ? { mentions } : {}),
     }),
 
-  /** @param {any} sonic @param {any} msg @param {any} emoji @param {any} key */
+  /** @param {import('baileys').WASocket} sonic @param {import('baileys').WAMessage} msg @param {string} emoji @param {import('baileys').WAMessage['key']} [key] */
   react: (sonic, msg, emoji, key = msg.key) =>
-    sonic.sendMessage(msg.key.remoteJid, {
+    sonic.sendMessage(getRemoteJid(msg), {
       react: { text: emoji, key },
     }),
 
   /**
-   * @param {any} sonic
-   * @param {any} msg
+   * @param {import('baileys').WASocket} sonic
+   * @param {import('baileys').WAMessage} msg
    * @param {string|Buffer} source
    * @param {string} caption
    * @param {string} [mimetype]
-   * @param {any[]} [mentions]
+   * @param {string[]} [mentions]
    */
   image: (sonic, msg, source, caption = '', mimetype, mentions = []) =>
     sonic.sendMessage(
-      msg.key.remoteJid,
+      getRemoteJid(msg),
       {
         image: typeof source === 'string' ? { url: source } : source,
         caption,
@@ -385,29 +398,27 @@ export const send = {
       { quoted: msg },
     ),
 
-  /** @param {any} sonic @param {any} msg @param {Buffer} sticker */
+  /** @param {import('baileys').WASocket} sonic @param {import('baileys').WAMessage} msg @param {Buffer} sticker */
   sticker: (sonic, msg, sticker) =>
-    sonic.sendMessage(msg.key.remoteJid, { sticker }, { quoted: msg }),
+    sonic.sendMessage(getRemoteJid(msg), { sticker }, { quoted: msg }),
 
   /**
-   * @param {any} sonic
-   * @param {any} msg
+   * @param {import('baileys').WASocket} sonic
+   * @param {import('baileys').WAMessage} msg
    * @param {Buffer} audio
    * @param {Uint8Array} waveform
    * @param {number} seconds
    */
-  voice: (sonic, msg, audio, waveform, seconds) =>
-    sonic.sendMessage(
-      msg.key.remoteJid,
-      {
-        audio,
-        mimetype: 'audio/ogg; codecs=opus',
-        ptt: true,
-        waveform,
-        seconds,
-      },
-      { quoted: msg },
-    ),
+  voice: (sonic, msg, audio, waveform, seconds) => {
+    const content = {
+      audio,
+      mimetype: 'audio/ogg; codecs=opus',
+      ptt: true,
+      waveform,
+      seconds,
+    };
+    return sonic.sendMessage(getRemoteJid(msg), content, { quoted: msg });
+  },
 };
 
 container.singleton('utils', () => ({

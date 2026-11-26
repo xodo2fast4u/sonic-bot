@@ -1,22 +1,33 @@
 import { BaseRepository } from './base-repository.js';
 import { container } from '../../core/container.js';
 
+/**
+ * @typedef {typeof import('../../utils/utils.js').jid} JidUtils
+ * @typedef {{user_id?: string, item_name: string, quantity: number, created_at?: number}} InventoryRow
+ * @typedef {{userId?: string, itemName: string, quantity: number}} InventoryItem
+ */
+
 export class InventoryRepository extends BaseRepository {
   constructor() {
     super('inventory');
-    /** @type {any|null} */
+    /** @type {JidUtils|null} */
     this.jidUtils = null;
   }
 
   /** @override */
   async initialize() {
     await super.initialize();
-    this.jidUtils = container.resolve('utils').jid;
+    this.jidUtils = /** @type {{jid: JidUtils}} */ (container.resolve('utils')).jid;
   }
 
-  /** @param {any} userId @returns {Promise<any[]>} */
+  getJidUtils() {
+    if (!this.jidUtils) throw new Error('Inventory repository utilities are not initialized');
+    return this.jidUtils;
+  }
+
+  /** @param {unknown} userId @returns {Promise<unknown[]>} */
   async getUserInventory(userId) {
-    const id = this.jidUtils.toUser(this.jidUtils.fromUser(userId));
+    const id = this.getJidUtils().toUser(this.getJidUtils().fromUser(userId));
     const query = `
       SELECT item_name, quantity 
       FROM inventory 
@@ -25,12 +36,12 @@ export class InventoryRepository extends BaseRepository {
     `;
 
     const results = await this.all(query, [id], 'getUserInventory');
-    return results.map((/** @type {any} */ item) => this.mapItem(item));
+    return results.map((/** @type {unknown} */ item) => this.mapItem(item));
   }
 
-  /** @param {any} userId @param {any} itemName @param {number} [quantity] @returns {Promise<any>} */
+  /** @param {unknown} userId @param {string} itemName @param {number} [quantity] @returns {Promise<{changes: number, lastInsertRowid: number|bigint}>} */
   async addItem(userId, itemName, quantity = 1) {
-    const id = this.jidUtils.toUser(this.jidUtils.fromUser(userId));
+    const id = this.getJidUtils().toUser(this.getJidUtils().fromUser(userId));
 
     await this.getOrCreateUser(id);
 
@@ -48,9 +59,9 @@ export class InventoryRepository extends BaseRepository {
     return result;
   }
 
-  /** @param {any} userId @param {any} itemName @param {number} [quantity] @returns {Promise<void>} */
+  /** @param {unknown} userId @param {string} itemName @param {number} [quantity] @returns {Promise<void>} */
   async removeItem(userId, itemName, quantity = 1) {
-    const id = this.jidUtils.toUser(this.jidUtils.fromUser(userId));
+    const id = this.getJidUtils().toUser(this.getJidUtils().fromUser(userId));
 
     const updateQuery = `
       UPDATE inventory 
@@ -64,33 +75,33 @@ export class InventoryRepository extends BaseRepository {
     await this.clearUserCache(id);
   }
 
-  /** @param {any} userId @param {any} itemName @param {number} [quantity] @returns {Promise<boolean>} */
+  /** @param {unknown} userId @param {string} itemName @param {number} [quantity] @returns {Promise<boolean>} */
   async hasItem(userId, itemName, quantity = 1) {
-    const id = this.jidUtils.toUser(this.jidUtils.fromUser(userId));
+    const id = this.getJidUtils().toUser(this.getJidUtils().fromUser(userId));
     const query = `
       SELECT quantity FROM inventory 
       WHERE user_id = ? AND item_name = ?
     `;
 
     const result = await this.get(query, [id, itemName], 'hasItem');
-    return result && result.quantity >= quantity;
+    const itemQuantity = this.readQuantity(result);
+    return itemQuantity !== undefined && itemQuantity >= quantity;
   }
 
-  /** @param {any} userId @param {any} itemName @returns {Promise<number>} */
+  /** @param {unknown} userId @param {string} itemName @returns {Promise<number>} */
   async getItemQuantity(userId, itemName) {
-    const id = this.jidUtils.toUser(this.jidUtils.fromUser(userId));
+    const id = this.getJidUtils().toUser(this.getJidUtils().fromUser(userId));
     const query = `
       SELECT quantity FROM inventory 
       WHERE user_id = ? AND item_name = ?
     `;
 
-    const result = await this.get(query, [id, itemName], 'getItemQuantity');
-    return result ? result.quantity : 0;
+    return this.readQuantity(await this.get(query, [id, itemName], 'getItemQuantity')) ?? 0;
   }
 
-  /** @param {any} userId @param {any} itemName @param {number} quantity @returns {Promise<void>} */
+  /** @param {unknown} userId @param {string} itemName @param {number} quantity @returns {Promise<void>} */
   async setItemQuantity(userId, itemName, quantity) {
-    const id = this.jidUtils.fromUser(userId);
+    const id = this.getJidUtils().fromUser(userId);
 
     if (quantity <= 0) {
       await this.execute(
@@ -112,10 +123,10 @@ export class InventoryRepository extends BaseRepository {
     await this.clearUserCache(id);
   }
 
-  /** @param {any} fromId @param {any} toId @param {any} itemName @param {number} quantity @returns {Promise<any>} */
+  /** @param {unknown} fromId @param {unknown} toId @param {string} itemName @param {number} quantity */
   async transferItem(fromId, toId, itemName, quantity) {
-    const from = this.jidUtils.toUser(this.jidUtils.fromUser(fromId));
-    const to = this.jidUtils.toUser(this.jidUtils.fromUser(toId));
+    const from = this.getJidUtils().toUser(this.getJidUtils().fromUser(fromId));
+    const to = this.getJidUtils().toUser(this.getJidUtils().fromUser(toId));
 
     const fromQuantity = await this.getItemQuantity(from, itemName);
 
@@ -136,7 +147,7 @@ export class InventoryRepository extends BaseRepository {
     });
   }
 
-  /** @param {any} itemName @param {number} [limit] @returns {Promise<any[]>} */
+  /** @param {string} itemName @param {number} [limit] @returns {Promise<unknown[]>} */
   async getItemsByName(itemName, limit = 50) {
     const query = `
       SELECT user_id, item_name, quantity
@@ -149,7 +160,7 @@ export class InventoryRepository extends BaseRepository {
     return await this.all(query, [itemName, limit], 'getItemsByName');
   }
 
-  /** @param {number} [maxQuantity] @param {number} [limit] @returns {Promise<any[]>} */
+  /** @param {number} [maxQuantity] @param {number} [limit] @returns {Promise<unknown[]>} */
   async getRareItems(maxQuantity = 5, limit = 20) {
     const query = `
       SELECT user_id, item_name, quantity
@@ -162,7 +173,7 @@ export class InventoryRepository extends BaseRepository {
     return await this.all(query, [maxQuantity, limit], 'getRareItems');
   }
 
-  /** @param {number} [minQuantity] @param {number} [limit] @returns {Promise<any[]>} */
+  /** @param {number} [minQuantity] @param {number} [limit] @returns {Promise<unknown[]>} */
   async getCommonItems(minQuantity = 100, limit = 20) {
     const query = `
       SELECT user_id, item_name, quantity
@@ -175,7 +186,7 @@ export class InventoryRepository extends BaseRepository {
     return await this.all(query, [minQuantity, limit], 'getCommonItems');
   }
 
-  /** @returns {Promise<any>} */
+  /** @returns {Promise<unknown>} */
   async getInventoryStats() {
     const query = `
       SELECT 
@@ -191,9 +202,9 @@ export class InventoryRepository extends BaseRepository {
     return await this.get(query, [], 'getInventoryStats');
   }
 
-  /** @param {any} userId @returns {Promise<any>} */
+  /** @param {unknown} userId @returns {Promise<unknown>} */
   async getUserInventoryCount(userId) {
-    const id = this.jidUtils.fromUser(userId);
+    const id = this.getJidUtils().fromUser(userId);
     const query = `
       SELECT 
         COUNT(*) as item_count,
@@ -205,7 +216,7 @@ export class InventoryRepository extends BaseRepository {
     return await this.get(query, [id], 'getUserInventoryCount');
   }
 
-  /** @param {any} searchTerm @param {number} [limit] @returns {Promise<any[]>} */
+  /** @param {string} searchTerm @param {number} [limit] @returns {Promise<InventoryItem[]>} */
   async searchItems(searchTerm, limit = 20) {
     const query = `
       SELECT user_id, item_name, quantity
@@ -216,10 +227,10 @@ export class InventoryRepository extends BaseRepository {
     `;
 
     const results = await this.all(query, [`%${searchTerm}%`, limit], 'searchItems');
-    return results.map((/** @type {any} */ item) => this.mapItem(item));
+    return results.map((/** @type {unknown} */ item) => this.mapItem(item));
   }
 
-  /** @param {any} itemName @param {number} [limit] @returns {Promise<any[]>} */
+  /** @param {string} itemName @param {number} [limit] @returns {Promise<InventoryItem[]>} */
   async getTopItemHolders(itemName, limit = 10) {
     const query = `
       SELECT user_id, item_name, quantity
@@ -230,12 +241,12 @@ export class InventoryRepository extends BaseRepository {
     `;
 
     const results = await this.all(query, [itemName, limit], 'getTopItemHolders');
-    return results.map((/** @type {any} */ item) => this.mapItem(item));
+    return results.map((/** @type {unknown} */ item) => this.mapItem(item));
   }
 
-  /** @param {any} userId @param {number} [limit] @returns {Promise<any[]>} */
+  /** @param {unknown} userId @param {number} [limit] @returns {Promise<unknown[]>} */
   async getUserTopItems(userId, limit = 10) {
-    const id = this.jidUtils.fromUser(userId);
+    const id = this.getJidUtils().fromUser(userId);
     const query = `
       SELECT item_name, quantity
       FROM inventory
@@ -245,17 +256,17 @@ export class InventoryRepository extends BaseRepository {
     `;
 
     const results = await this.all(query, [id, limit], 'getUserTopItems');
-    return results.map((/** @type {any} */ item) => this.mapItem(item));
+    return results.map((/** @type {unknown} */ item) => this.mapItem(item));
   }
 
-  /** @param {Array<{userId:any,itemName:any,quantity:number}>} additions @returns {Promise<any[]>} */
+  /** @param {Array<{userId:unknown,itemName:string,quantity:number}>} additions */
   async batchAddItems(additions) {
     return await this.transaction(async () => {
       const results = [];
 
       for (const addition of additions) {
         const { userId, itemName, quantity } = addition;
-        const id = this.jidUtils.fromUser(userId);
+        const id = this.getJidUtils().fromUser(userId);
 
         await this.getOrCreateUser(id);
 
@@ -275,15 +286,15 @@ export class InventoryRepository extends BaseRepository {
     });
   }
 
-  /** @param {any} userId @returns {Promise<void>} */
+  /** @param {unknown} userId @returns {Promise<void>} */
   async clearUserInventory(userId) {
-    const id = this.jidUtils.fromUser(userId);
+    const id = this.getJidUtils().fromUser(userId);
     await this.execute('DELETE FROM inventory WHERE user_id = ?', [id], 'clearUserInventory');
 
     await this.clearUserCache(id);
   }
 
-  /** @param {number} [hours] @param {number} [limit] @returns {Promise<any[]>} */
+  /** @param {number} [hours] @param {number} [limit] @returns {Promise<unknown[]>} */
   async getExpiringItems(hours = 24, limit = 20) {
     const query = `
       SELECT user_id, item_name, quantity, created_at
@@ -296,18 +307,32 @@ export class InventoryRepository extends BaseRepository {
     const expirationTime = Date.now() - hours * 60 * 60 * 1000;
     const results = await this.all(query, [expirationTime, limit], 'getExpiringItems');
 
-    return results.map((/** @type {any} */ item) => ({
-      userId: this.jidUtils.toUser(item.user_id),
-      itemName: item.item_name,
-      quantity: item.quantity,
-      createdAt: item.created_at,
-      ageHours: Math.floor((Date.now() - item.created_at) / (60 * 60 * 1000)),
-    }));
+    return results.map((item) => {
+      if (typeof item !== 'object' || item === null) {
+        throw new TypeError('Invalid expiring inventory database row');
+      }
+      const row = /** @type {Record<string, unknown>} */ (item);
+      if (
+        typeof row['user_id'] !== 'string' ||
+        typeof row['item_name'] !== 'string' ||
+        typeof row['quantity'] !== 'number' ||
+        typeof row['created_at'] !== 'number'
+      ) {
+        throw new TypeError('Invalid expiring inventory database row');
+      }
+      return {
+        userId: this.getJidUtils().toUser(row['user_id']),
+        itemName: row['item_name'],
+        quantity: row['quantity'],
+        createdAt: row['created_at'],
+        ageHours: Math.floor((Date.now() - row['created_at']) / (60 * 60 * 1000)),
+      };
+    });
   }
 
-  /** @param {any} userId @returns {Promise<any>} */
+  /** @param {unknown} userId @returns {Promise<string>} */
   async getOrCreateUser(userId) {
-    const id = this.jidUtils.toUser(this.jidUtils.fromUser(userId));
+    const id = this.getJidUtils().toUser(this.getJidUtils().fromUser(userId));
     if (!id) throw new Error('Invalid user ID');
 
     await this.execute('INSERT OR IGNORE INTO users (id) VALUES (?)', [id], 'getOrCreateUser');
@@ -315,7 +340,7 @@ export class InventoryRepository extends BaseRepository {
     return id;
   }
 
-  /** @param {any} userId @returns {Promise<void>} */
+  /** @param {unknown} userId @returns {Promise<void>} */
   async clearUserCache(userId) {
     const cacheKeys = [
       `inventory:${userId}`,
@@ -324,22 +349,42 @@ export class InventoryRepository extends BaseRepository {
     ];
 
     for (const key of cacheKeys) {
-      await this.cache.delete(key);
+      await this.getCache().delete(key);
     }
   }
 
-  /** @param {any} dbItem @returns {any|null} */
+  /** @param {unknown} value @returns {number|undefined} */
+  readQuantity(value) {
+    if (value === undefined) return undefined;
+    if (typeof value !== 'object' || value === null || !('quantity' in value)) {
+      throw new TypeError('Invalid inventory quantity row');
+    }
+    if (typeof value.quantity !== 'number') throw new TypeError('Invalid inventory quantity row');
+    return value.quantity;
+  }
+
+  /** @param {unknown} dbItem @returns {InventoryItem} */
   mapItem(dbItem) {
-    if (!dbItem) return null;
+    if (typeof dbItem !== 'object' || dbItem === null) {
+      throw new TypeError('Invalid inventory database row');
+    }
+    const row = /** @type {Record<string, unknown>} */ (dbItem);
+    if (
+      typeof row['item_name'] !== 'string' ||
+      typeof row['quantity'] !== 'number' ||
+      (row['user_id'] !== undefined && typeof row['user_id'] !== 'string')
+    ) {
+      throw new TypeError('Invalid inventory database row');
+    }
 
     return {
-      userId: dbItem.user_id,
-      itemName: dbItem.item_name,
-      quantity: dbItem.quantity,
+      userId: row['user_id'],
+      itemName: row['item_name'],
+      quantity: row['quantity'],
     };
   }
 
-  /** @param {any} itemName @returns {Promise<any>} */
+  /** @param {string} itemName @returns {Promise<unknown>} */
   async getItemDistribution(itemName) {
     const query = `
       SELECT 
@@ -355,9 +400,9 @@ export class InventoryRepository extends BaseRepository {
     return await this.get(query, [itemName], 'getItemDistribution');
   }
 
-  /** @param {any} userId @returns {Promise<any>} */
+  /** @param {unknown} userId @returns {Promise<unknown>} */
   async getUserInventorySummary(userId) {
-    const id = this.jidUtils.fromUser(userId);
+    const id = this.getJidUtils().fromUser(userId);
     const query = `
       SELECT 
         COUNT(*) as unique_items,

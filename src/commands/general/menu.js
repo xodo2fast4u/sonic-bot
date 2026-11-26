@@ -21,10 +21,8 @@ const SECTION_ORDER = [
   { category: 'owner', label: 'OWNER', emoji: e.owner },
 ];
 
-/** @param {any} command */
+/** @param {{cmd:string[]|string}} command */
 const getPrimaryCommandName = (command) => {
-  if (!command) return null;
-
   if (Array.isArray(command.cmd) && command.cmd.length > 0) {
     const primary = String(command.cmd[0]).trim();
     return primary || null;
@@ -44,7 +42,9 @@ const getPrimaryCommandName = (command) => {
  * @param {string} prefix
  */
 const buildMenuSection = async (categoryName, label, emoji, prefix) => {
-  const registry = container.resolve('commandRegistry');
+  const registry = /** @type {import('../command-registry.js').CommandRegistry} */ (
+    container.resolve('commandRegistry')
+  );
   await registry.initialize?.();
 
   const categoryCommands = await registry.getByCategory(categoryName);

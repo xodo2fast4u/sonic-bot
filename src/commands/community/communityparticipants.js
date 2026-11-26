@@ -2,7 +2,7 @@ import { emoji as e } from '../../config/config.js';
 import { getTarget, jid } from '../../utils/utils.js';
 import { getErrorMessage } from '../../utils/error-message.js';
 
-/** @param {string[]} args @param {any} msg @param {any} sonic */
+/** @param {string[]} args @param {import('baileys').WAMessage} msg @param {import('baileys').WASocket} sonic */
 const parseTargets = async (args, msg, sonic) => {
   if (args.length)
     return args
@@ -21,19 +21,21 @@ export default {
 
   run: async ({ text, sonic, msg }, args) => {
     const action = args[0]?.toLowerCase();
-    if (!action || !['add', 'remove', 'promote', 'demote'].includes(action))
+    if (action !== 'add' && action !== 'remove' && action !== 'promote' && action !== 'demote')
       return text(
         `${e.warn} Use: communityparticipants <add|remove|promote|demote> [numbers or mention]`,
       );
 
+    const communityJid = msg.key.remoteJid;
+    if (!communityJid) return text(`${e.warn} Run this command in a community.`);
     const targets = await parseTargets(args.slice(1), msg, sonic);
     if (!targets.length) return text(`${e.warn} Mention or provide numbers to ${action}.`);
 
     try {
-      const results = await sonic.communityParticipantsUpdate(msg.key.remoteJid, targets, action);
+      const results = await sonic.communityParticipantsUpdate(communityJid, targets, action);
       await text(
         `${e.check} ${action} result:\n${results
-          .map((/** @type {any} */ res) => `${res.jid}: ${res.status}`)
+          .map((res) => `${res.jid}: ${res.status}`)
           .join('\n')}`,
       );
     } catch (err) {

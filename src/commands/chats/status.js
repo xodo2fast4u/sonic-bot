@@ -8,7 +8,7 @@ export default {
   desc: 'Fetch status for one or more JIDs',
 
   run: async ({ text, sonic }, args) => {
-    const jids = args.map(parseJid).filter(Boolean);
+    const jids = args.map(parseJid).filter((value) => typeof value === 'string');
     if (!jids.length) return text(`${e.warn} Use: status <jid1> [jid2]...`);
 
     try {

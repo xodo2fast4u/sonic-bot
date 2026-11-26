@@ -5,7 +5,7 @@ import { getErrorMessage } from '../../utils/error-message.js';
 /**
  * @param {string[]} args
  * @param {import('../../../types/index.js').WhatsAppMessage} msg
- * @param {any} sonic
+ * @param {import('baileys').WASocket} sonic
  */
 const parseTarget = async (args, msg, sonic) => {
   if (args[2]) return `${args[2].replace(/[^0-9]/g, '')}@s.whatsapp.net`;

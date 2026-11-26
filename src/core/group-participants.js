@@ -36,7 +36,7 @@ const buildBatchMessage = (action, usernames, groupName) => {
 
 /**
  * Handle group participant updates (add, remove, promote, demote)
- * @param {any} sonic The Baileys socket instance
+ * @param {import('baileys').WASocket} sonic The Baileys socket instance
  * @param {{ id: string, participants: import('baileys').GroupParticipant[], action: import('baileys').ParticipantAction }} update
  */
 export const handleGroupParticipantsUpdate = async (sonic, update) => {

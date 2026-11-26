@@ -61,6 +61,20 @@ describe('End-to-End Command Flows', () => {
     };
   });
 
+  test('discovers and loads commands through file URLs, including cache-busted URLs', async () => {
+    expect(commandRegistry.commands.size).toBeGreaterThan(0);
+
+    await commandRegistry.discoverCommands({ cacheBust: true });
+
+    const command = await commandRegistry.get('menu');
+    expect(command?.cmd).toContain('menu');
+    for (const metadata of commandRegistry.commands.values()) {
+      const moduleUrl = new URL(metadata.modulePath);
+      expect(moduleUrl.protocol).toBe('file:');
+      expect(moduleUrl.searchParams.has('hotReload')).toBe(true);
+    }
+  });
+
   afterEach(async () => {
     setUserBanned('2222222222', false);
     if (cache) {

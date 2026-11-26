@@ -19,7 +19,7 @@ export default {
 
       const jidArg = parseJid(args[1]);
       if (!jidArg) return text(`${e.warn} Provide JID for block/unblock.`);
-      if (!['block', 'unblock'].includes(sub))
+      if (sub !== 'block' && sub !== 'unblock')
         return text(`${e.warn} Use: block <fetch|block|unblock> [jid]`);
 
       await sonic.updateBlockStatus(jidArg, sub);

@@ -8,23 +8,23 @@ export class Container extends EventEmitter {
     this.factories = new Map();
   }
 
-  /** @param {string} name @param {(container: Container) => any} factory @param {{ singleton?: boolean }} [options] */
+  /** @param {string} name @param {(container: Container) => unknown} factory @param {{ singleton?: boolean }} [options] */
   register(name, factory, options = {}) {
     this.factories.set(name, { factory, options });
     return this;
   }
 
-  /** @param {string} name @param {(container: Container) => any} factory */
+  /** @param {string} name @param {(container: Container) => unknown} factory */
   singleton(name, factory) {
     return this.register(name, factory, { singleton: true });
   }
 
-  /** @param {string} name @param {(container: Container) => any} factory */
+  /** @param {string} name @param {(container: Container) => unknown} factory */
   transient(name, factory) {
     return this.register(name, factory, { singleton: false });
   }
 
-  /** @param {string} name */
+  /** @template T @param {string} name @returns {T} */
   resolve(name) {
     const factoryInfo = this.factories.get(name);
     if (!factoryInfo) {
@@ -40,13 +40,13 @@ export class Container extends EventEmitter {
         this.services.set(name, instance);
         this.emit('service:created', { name, instance, singleton: true });
       }
-      return this.singletons.get(name);
+      return /** @type {T} */ (this.singletons.get(name));
     }
 
     const instance = factory(this);
     this.services.set(name, instance);
     this.emit('service:created', { name, instance, singleton: false });
-    return instance;
+    return /** @type {T} */ (instance);
   }
 
   /** @param {string} name */
@@ -70,7 +70,7 @@ export const container = new Container();
 
 /** @param {string} name @param {{ singleton?: boolean }} [options] */
 export const Service = (name, options = {}) => {
-  /** @param {new (...args: any[]) => any} target */
+  /** @param {new (...args: unknown[]) => unknown} target */
   return (target) => {
     container.register(name, () => new target(), options);
     return target;

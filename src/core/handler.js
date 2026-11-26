@@ -36,7 +36,7 @@ export const ensureRuntimeInitialized = async () => {
   runtimeInitialized = true;
 };
 
-/** @param {any} sonic @param {import('../../types/index.js').WhatsAppMessage} msg */
+/** @param {import('baileys').WASocket} sonic @param {import('../../types/index.js').WhatsAppMessage} msg */
 export const handleMessage = async (sonic, msg) => {
   await ensureRuntimeInitialized();
   const messageRouter = container.resolve('messageRouter');

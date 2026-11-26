@@ -25,16 +25,59 @@ const KNOWN_KEY_TYPES = [
   'tctoken',
 ];
 
+/**
+ * @param {unknown} value
+ * @returns {value is Record<string, unknown>}
+ */
+function isRecord(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+/**
+ * @param {unknown} value
+ * @returns {boolean}
+ */
+function isKeyPair(value) {
+  return (
+    isRecord(value) &&
+    value['public'] instanceof Uint8Array &&
+    value['private'] instanceof Uint8Array
+  );
+}
+
+/**
+ * @param {unknown} value
+ * @returns {value is import('baileys').AuthenticationCreds}
+ */
+function isAuthenticationCreds(value) {
+  return (
+    isRecord(value) &&
+    isKeyPair(value['noiseKey']) &&
+    isKeyPair(value['pairingEphemeralKeyPair']) &&
+    isKeyPair(value['signedIdentityKey']) &&
+    isRecord(value['signedPreKey']) &&
+    isKeyPair(value['signedPreKey']['keyPair']) &&
+    typeof value['registrationId'] === 'number' &&
+    typeof value['advSecretKey'] === 'string' &&
+    typeof value['firstUnuploadedPreKeyId'] === 'number' &&
+    typeof value['nextPreKeyId'] === 'number' &&
+    Array.isArray(value['processedHistoryMessages']) &&
+    typeof value['accountSyncCounter'] === 'number' &&
+    isRecord(value['accountSettings']) &&
+    typeof value['registered'] === 'boolean'
+  );
+}
+
 /*
  * Helper for serializing/deserializing binary data with JSON
  * Handles Buffer objects that can't normally be stringified
  */
 const J = {
-  /** @param {any} v @returns {string} */
+  /** @param {unknown} v @returns {string} */
   to(v) {
     return JSON.stringify(v, BufferJSON.replacer);
   },
-  /** @param {string} s @returns {any} */
+  /** @param {string} s @returns {unknown} */
   from(s) {
     return JSON.parse(s, BufferJSON.reviver);
   },
@@ -45,7 +88,7 @@ const J = {
  * Optimizes performance with WAL mode and proper foreign key constraints
  */
 
-/** @param {any} db */
+/** @param {import('../../types/sqlite-database.js').SqliteDatabase} db */
 function applyMigrations(db) {
   db.pragma('journal_mode = WAL');
   db.pragma('synchronous = FULL');
@@ -63,10 +106,12 @@ function applyMigrations(db) {
   ).run();
 
   const getVersion = () => {
-    const row = db.prepare("SELECT value FROM schema_meta WHERE key='version'").get();
+    const row = /** @type {{value:string}|undefined} */ (
+      db.prepare("SELECT value FROM schema_meta WHERE key='version'").get()
+    );
     return row ? Number(row.value) : 0;
   };
-  /** @param {any} v */
+  /** @param {unknown} v */
   const setVersion = (v) =>
     db
       .prepare(
@@ -143,7 +188,7 @@ function applyMigrations(db) {
           FROM keys
           GROUP BY account_id, type;
       `,
-      /** @param {any} db */
+      /** @param {import('../../types/sqlite-database.js').SqliteDatabase} db */
       seed: (db) => {
         const insert = db.prepare('INSERT OR IGNORE INTO key_types(name) VALUES (?)');
         db.transaction(() => {
@@ -168,7 +213,7 @@ function applyMigrations(db) {
 }
 
 // Compile all database queries for better performance
-/** @param {any} db */
+/** @param {import('../../types/sqlite-database.js').SqliteDatabase} db */
 function prepareStatements(db) {
   return {
     insertAccount: db.prepare(`
@@ -225,11 +270,15 @@ export function useSqliteAuthState(
 
   st.insertAccount.run(accountId, accountLabel);
 
-  const row = st.getCreds.get(accountId);
-  const creds = row ? J.from(row.data) : initAuthCreds();
+  const row = /** @type {{data:string}|undefined} */ (st.getCreds.get(accountId));
+  const parsedCreds = row ? J.from(row.data) : initAuthCreds();
+  if (!isAuthenticationCreds(parsedCreds)) {
+    throw new Error(`Invalid stored authentication credentials for account '${accountId}'`);
+  }
+  const creds = parsedCreds;
   if (!row) st.upsertCreds.run(accountId, J.to(creds));
 
-  /** @param {string} type @param {any} value @returns {any} */
+  /** @param {string} type @param {unknown} value @returns {unknown} */
   const decodeIfNeeded = (type, value) => {
     if (value === null || value === undefined) return null;
     if (type === 'app-state-sync-key') {
@@ -238,40 +287,39 @@ export function useSqliteAuthState(
     return value;
   };
 
+  /** @type {import('baileys').SignalKeyStore} */
   const keysApi = {
     /**
-     * @param {string} type
+     * @template {keyof import('baileys').SignalDataTypeMap} T
+     * @param {T} type
      * @param {string[]} ids
-     * @returns {Promise<Record<string, any>>}
-     */
-    /**
-     * @param {string} type
-     * @param {string[]} ids
-     * @returns {Promise<Record<string, any>>}
+     * @returns {Promise<{[id:string]:import('baileys').SignalDataTypeMap[T]}>}
      */
     get: async function (type, ids) {
       st.seedType.run(type);
-      /** @type {Record<string, any>} */
+      /** @type {{[id:string]:import('baileys').SignalDataTypeMap[typeof type]}} */
       const data = {};
       for (const id of ids) {
-        const r = st.selectKey.get(accountId, type, id);
-        data[id] = r ? decodeIfNeeded(type, J.from(r.value)) : null;
+        const r = /** @type {{value:string}|undefined} */ (st.selectKey.get(accountId, type, id));
+        if (!r) continue;
+        const decoded = decodeIfNeeded(type, J.from(r.value));
+        if (decoded !== null && decoded !== undefined) {
+          data[id] = /** @type {import('baileys').SignalDataTypeMap[typeof type]} */ (decoded);
+        }
       }
       return data;
     },
 
     /**
-     * @param {Record<string, Record<string, any>>} patch
+     * @param {import('baileys').SignalDataSet} patch
      * @returns {Promise<void>}
      */
     set: async function (patch) {
       const transaction = db.transaction(
-        /** @param {Record<string, Record<string, any>>} innerPatch */
+        /** @param {Record<string, Record<string, unknown>>} innerPatch */
         (innerPatch) => {
-          for (const type of Object.keys(/** @type {Record<string, any>} */ (innerPatch))) {
+          for (const [type, records] of Object.entries(innerPatch)) {
             st.seedType.run(type);
-            /** @type {Record<string, any>} */
-            const records = /** @type {Record<string, any>} */ (innerPatch[type]);
             if (!records) continue;
             for (const id of Object.keys(records)) {
               const value = records[id];
@@ -310,10 +358,11 @@ export function useSqliteAuthState(
       },
       /** @param {string} type */
       countByType(type) {
-        return st.countKeys.get(accountId, type)?.n ?? 0;
+        const row = /** @type {{n:number}|undefined} */ (st.countKeys.get(accountId, type));
+        return row?.n ?? 0;
       },
       exportAccount: () => {
-        /** @type {{creds:any, keys: Record<string, Record<string, any>>}} */
+        /** @type {{creds:unknown, keys: Record<string, Record<string, unknown>>}} */
         const dump = { creds: null, keys: {} };
         const keysStmt = db.prepare('SELECT type, id, value FROM keys WHERE account_id=?');
         dump.creds = creds;
@@ -326,17 +375,19 @@ export function useSqliteAuthState(
         }
         return dump;
       },
-      /** @param {{creds?: any, keys?: Record<string, Record<string, any>>}} payload */
+      /** @param {{creds?: unknown, keys?: Record<string, Record<string, unknown>>}} payload */
       /**
-       * @param {{creds?: any, keys?: Record<string, Record<string, any>>}} payload
+       * @param {{creds?: unknown, keys?: Record<string, Record<string, unknown>>}} payload
        */
       importAccount(payload) {
         const safePayload =
-          /** @type {{creds?: any, keys?: Record<string, Record<string, any>>}} */ (payload);
+          /** @type {{creds?: unknown, keys?: Record<string, Record<string, unknown>>}} */ (
+            payload
+          );
         db.transaction(() => {
           if (safePayload.creds) st.upsertCreds.run(accountId, J.to(safePayload.creds));
           if (safePayload.keys) {
-            const keys = /** @type {Record<string, Record<string, any>>} */ (safePayload.keys);
+            const keys = /** @type {Record<string, Record<string, unknown>>} */ (safePayload.keys);
             for (const type of Object.keys(keys)) {
               st.seedType.run(type);
               const records = keys[type];

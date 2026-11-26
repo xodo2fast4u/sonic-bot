@@ -10,6 +10,7 @@ export default {
     const start = Date.now();
 
     const sent = await send.text(sonic, msg, `${e.sonic} Measuring speed...`);
+    if (!sent) return;
     await react('⏳');
 
     const latency = Date.now() - start;

@@ -28,46 +28,64 @@ export const createPinoLoggerWithStreams = (options = {}) => {
 
 const fileLogger = createPinoLoggerWithStreams({ level: logLevel });
 
-/** @param {any} target @param {string} level @param {any} value @param {any[]} args */
-const write = (target, level, value, args) => {
-  const [message, ...rest] = args;
+/** @typedef {'fatal'|'error'|'warn'|'info'|'debug'|'trace'} LogLevel */
 
-  if (typeof value === 'string') {
-    if (message instanceof Error) {
-      target[level]({ err: message }, value, ...rest);
-    } else if (message && typeof message === 'object') {
-      target[level](message, value, ...rest);
-    } else {
-      target[level](value, ...args);
+/** @param {import('pino').Logger} target @param {LogLevel} level @param {unknown} value @param {unknown[]} args */
+const write = (target, level, value, args) => {
+  /** @type {Record<string, unknown>} */
+  const fields = {};
+  /** @type {string|undefined} */
+  let message = typeof value === 'string' ? value : undefined;
+  const values = typeof value === 'string' ? args : [value, ...args];
+
+  for (const item of values) {
+    if (item instanceof Error) {
+      fields['err'] = item;
+    } else if (item !== null && typeof item === 'object') {
+      Object.assign(fields, item);
+    } else if (typeof item === 'string') {
+      message = message ? `${message} ${item}` : item;
     }
-    return;
   }
 
-  if (typeof message === 'string') {
-    target[level](value, message, ...rest);
-  } else if (value !== undefined) {
-    target[level](value, ...args);
-  } else {
-    target[level](...args);
+  switch (level) {
+    case 'fatal':
+      target.fatal(fields, message);
+      break;
+    case 'error':
+      target.error(fields, message);
+      break;
+    case 'warn':
+      target.warn(fields, message);
+      break;
+    case 'info':
+      target.info(fields, message);
+      break;
+    case 'debug':
+      target.debug(fields, message);
+      break;
+    case 'trace':
+      target.trace(fields, message);
+      break;
   }
 };
 
-/** @param {any} target */
+/** @param {import('pino').Logger} target */
 const createLogger = (target) => ({
   level: logLevel,
-  /** @param {any} value @param {...any} args */
+  /** @param {unknown} value @param {...unknown} args */
   info: (value, ...args) => write(target, 'info', value, args),
-  /** @param {any} value @param {...any} args */
+  /** @param {unknown} value @param {...unknown} args */
   error: (value, ...args) => write(target, 'error', value, args),
-  /** @param {any} value @param {...any} args */
+  /** @param {unknown} value @param {...unknown} args */
   fatal: (value, ...args) => write(target, 'fatal', value, args),
-  /** @param {any} value @param {...any} args */
+  /** @param {unknown} value @param {...unknown} args */
   warn: (value, ...args) => write(target, 'warn', value, args),
-  /** @param {any} value @param {...any} args */
+  /** @param {unknown} value @param {...unknown} args */
   trace: (value, ...args) => write(target, 'trace', value, args),
-  /** @param {any} value @param {...any} args */
+  /** @param {unknown} value @param {...unknown} args */
   debug: (value, ...args) => write(target, 'debug', value, args),
-  /** @param {Record<string, any>} opts */
+  /** @param {Record<string, unknown>} opts */
   child: (opts) => createLogger(target.child(opts)),
 });
 

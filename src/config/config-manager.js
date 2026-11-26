@@ -30,7 +30,7 @@ const CONFIG_SCHEMA = {
     type: 'string',
     required: true,
     pattern: /^\d+\.\d+\.\d+$/,
-    default: '4.0.0',
+    default: '4.5.0',
   },
   authDir: {
     type: 'string',
@@ -182,12 +182,15 @@ export class ConfigManager {
     this.config = null;
     /** @type {Record<string, unknown>|null} */
     this.envConfig = null;
-    /** @type {any} */
+    /** @type {typeof import('../utils/logger.js').default|null} */
     this.logger = null;
   }
 
   async initialize() {
-    this.logger = container.resolve('logger');
+    const logger = /** @type {typeof import('../utils/logger.js').default} */ (
+      container.resolve('logger')
+    );
+    this.logger = logger;
 
     const envConfig = this.loadEnvironmentConfig();
 
@@ -208,7 +211,7 @@ export class ConfigManager {
       constants: CONSTANTS,
     });
 
-    this.logger.info('Configuration loaded and validated', {
+    logger.info('Configuration loaded and validated', {
       environment: this.config['environment'],
       logLevel: this.config['logLevel'],
     });

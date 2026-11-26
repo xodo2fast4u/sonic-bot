@@ -1,11 +1,11 @@
 import { emoji as e } from '../../config/config.js';
-import { getUser, removeCoins } from '../../database/database.js';
+import { getUser, removeCoins, addCoins } from '../../database/database.js';
 import { formatCoins, checkEconCooldown } from '../economy/_utils.js';
 import { resolveSender, jid, send } from '../../utils/utils.js';
 
 /**
  * Active crash games per chat.
- * @type {Map<string, {
+ * @typedef {{
  *   chatJid: string,
  *   userId: string,
  *   bet: number,
@@ -14,9 +14,10 @@ import { resolveSender, jid, send } from '../../utils/utils.js';
  *   status: 'running' | 'cashed_out' | 'crashed',
  *   cashedOutAt?: number,
  *   winnings?: number,
- *   messageKey?: any
- * }>}
+ *   messageKey?: import('baileys').WAMessageKey
+ * }} CrashGame
  */
+/** @type {Map<string, CrashGame>} */
 export const activeCrashGames = new Map();
 
 /** @type {import('../../../types/index.js').Command} */
@@ -26,8 +27,10 @@ export default {
 
   run: async ({ text, sonic, msg }, args) => {
     const chatJid = msg.key.remoteJid;
+    if (!chatJid) return text(`${e.cross} Could not resolve this chat.`);
     const sender = resolveSender(msg, sonic);
     const userId = jid.fromUser(sender);
+    if (!userId) return text(`${e.cross} Could not resolve your account.`);
 
     if (activeCrashGames.has(chatJid)) {
       return text(
@@ -59,6 +62,7 @@ export default {
       ? 1.0
       : parseFloat((1.0 + Math.pow(Math.random(), 1.7) * 30).toFixed(2));
 
+    /** @type {CrashGame} */
     const gameSession = {
       chatJid,
       userId: sender,
@@ -66,7 +70,6 @@ export default {
       crashPoint,
       currentMultiplier: 1.0,
       status: /** @type {'running' | 'cashed_out' | 'crashed'} */ ('running'),
-      messageKey: null,
     };
 
     activeCrashGames.set(chatJid, gameSession);
@@ -83,7 +86,14 @@ export default {
       [jid.toUser(userId)],
     );
 
-    gameSession.messageKey = initialMsg.key;
+    if (!initialMsg) {
+      activeCrashGames.delete(chatJid);
+      addCoins(sender, bet);
+      return text(`${e.cross} Could not start the crash game.`);
+    }
+
+    const messageKey = initialMsg.key;
+    gameSession.messageKey = messageKey;
 
     const interval = setInterval(async () => {
       const session = activeCrashGames.get(chatJid);
@@ -100,7 +110,7 @@ export default {
         await send.edit(
           sonic,
           msg,
-          session.messageKey,
+          messageKey,
           `💸 *CASHOUT SUCCESSFUL!*
 👤 Player: @${userId}
 📈 Cashed Out At: *${session.cashedOutAt?.toFixed(2)}x*
@@ -121,7 +131,7 @@ export default {
         await send.edit(
           sonic,
           msg,
-          session.messageKey,
+          messageKey,
           `💥 *ROCKET CRASHED AT ${session.crashPoint.toFixed(2)}x!*
 👤 Player: @${userId}
 💸 Lost: *-${formatCoins(bet)}* coins`,
@@ -135,7 +145,7 @@ export default {
       await send.edit(
         sonic,
         msg,
-        session.messageKey,
+        messageKey,
         `🚀 *CRASH GAME IN PROGRESS...*
 👤 Player: @${userId}
 💰 Bet: *${formatCoins(bet)}* coins

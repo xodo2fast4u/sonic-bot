@@ -1,15 +1,19 @@
+export type SqliteValue = string | number | bigint | Uint8Array | null;
+
 export interface SqliteStatement {
-  run(...params: any[]): { changes: number; lastInsertRowid: number | bigint };
-  get(...params: any[]): any;
-  all(...params: any[]): any[];
-  iterate(...params: any[]): IterableIterator<any>;
+  run(...params: SqliteValue[]): { changes: number; lastInsertRowid: number | bigint };
+  get<Result = unknown>(...params: SqliteValue[]): Result | undefined;
+  all<Result = unknown>(...params: SqliteValue[]): Result[];
+  iterate<Result = unknown>(...params: SqliteValue[]): IterableIterator<Result>;
 }
 
 export interface SqliteDatabase {
   prepare(sql: string): SqliteStatement;
   exec(sql: string): SqliteDatabase;
   pragma(source: string): void;
-  transaction<T extends (...args: any[]) => any>(fn: T): T;
+  transaction<Args extends unknown[], Result>(
+    fn: (...args: Args) => Result,
+  ): (...args: Args) => Result;
   close(): void;
   readonly isTransaction: boolean;
 }

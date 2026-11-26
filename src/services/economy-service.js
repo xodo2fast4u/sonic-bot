@@ -5,6 +5,20 @@ import {
 } from '../core/errors.js';
 import { container } from '../core/container.js';
 
+/**
+ * @typedef {{
+ *   correlationId?: string, amount?: number, bonusMultiplier?: number, jobId?: string|null,
+ *   minBet?: number, maxBet?: number, houseEdge?: number, marketRate?: number,
+ *   shop?: Record<string, {price: number}>, includeDetails?: boolean,
+ *   timeRange?: {start?: number, end?: number}|null,
+ *   includeTransactions?: boolean, transactionLimit?: number
+ * }} EconomyOptions
+ * @typedef {{id: string, name: string, min: number, max: number, messages: string[]}} EconomyJob
+ */
+
+/** @param {unknown} value @returns {value is Record<string, unknown>} */
+const isRecord = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
+
 export class EconomyService {
   constructor() {
     this.userService = null;
@@ -24,7 +38,7 @@ export class EconomyService {
     this.configManager = container.resolve('configManager');
   }
 
-  /** @param {any} userId @param {any} [options] @returns {Promise<any>} */
+  /** @param {string} userId @param {EconomyOptions} [options] */
   async processDailyReward(userId, options = {}) {
     const { amount = 100, bonusMultiplier = 1 } = options;
 
@@ -75,14 +89,18 @@ export class EconomyService {
     };
   }
 
-  /** @param {any} userId @param {any} [options] @returns {Promise<any>} */
+  /** @param {string} userId @param {EconomyOptions} [options] */
   async processWork(userId, options = {}) {
     const { jobId = null } = options;
 
     const cooldownKey = `work:${userId}`;
     const lastWork = await this.cache.get(cooldownKey);
     const workCooldown = this.configManager.constant('WORK_COOLDOWN');
+    if (typeof workCooldown !== 'number') throw new TypeError('WORK_COOLDOWN must be a number');
 
+    if (lastWork !== null && typeof lastWork !== 'number') {
+      throw new TypeError('Cached work timestamp must be a number');
+    }
     if (lastWork && Date.now() - lastWork < workCooldown) {
       const timeUntilReset = this.formatTimeRemaining(workCooldown - (Date.now() - lastWork));
       throw new ValidationError('work', lastWork, `Work available in ${timeUntilReset}`);
@@ -125,7 +143,7 @@ export class EconomyService {
     };
   }
 
-  /** @param {any} userId @param {number} betAmount @param {any} [options] @returns {Promise<any>} */
+  /** @param {string} userId @param {number} betAmount @param {EconomyOptions} [options] */
   async processSlots(userId, betAmount, options = {}) {
     const { minBet = 10, maxBet = 1000, houseEdge = 0.05 } = options;
 
@@ -179,9 +197,9 @@ export class EconomyService {
     };
   }
 
-  /** @param {any} userId @param {string} itemName @param {number} [quantity] @param {any} [options] @returns {Promise<any>} */
+  /** @param {string} userId @param {string} itemName @param {number} [quantity] @param {EconomyOptions} [options] */
   async processPurchase(userId, itemName, quantity = 1, options = {}) {
-    const { shop = {} } = options;
+    const shop = options.shop || {};
 
     const item = shop[itemName];
     if (!item) {
@@ -228,7 +246,7 @@ export class EconomyService {
     };
   }
 
-  /** @param {any} userId @param {string} itemName @param {number} [quantity] @param {any} [options] @returns {Promise<any>} */
+  /** @param {string} userId @param {string} itemName @param {number} [quantity] @param {EconomyOptions} [options] */
   async processSale(userId, itemName, quantity = 1, options = {}) {
     const { marketRate = 0.5 } = options; // 50% of shop value
 
@@ -274,16 +292,20 @@ export class EconomyService {
     };
   }
 
-  /** @param {any} [options] @returns {Promise<any>} */
+  /** @param {Pick<EconomyOptions, 'includeDetails'|'timeRange'>} [options] */
   async getEconomyStats(options = {}) {
     const { includeDetails = false, timeRange = null } = options;
     const cacheKey = 'economy:stats';
 
-    let stats = await this.cache.get(cacheKey);
+    const cachedStats = await this.cache.get(cacheKey);
+    let stats;
 
-    if (!stats) {
+    if (isRecord(cachedStats)) {
+      stats = cachedStats;
+    } else {
       const userStats = await this.userService.userRepository.getEconomyStats();
       const inventoryStats = await this.inventoryService.getInventoryStats();
+      if (!isRecord(userStats)) throw new TypeError('Invalid economy statistics returned');
 
       stats = {
         ...userStats,
@@ -302,7 +324,7 @@ export class EconomyService {
     return includeDetails ? stats : this.summarizeStats(stats);
   }
 
-  /** @param {any} userId @param {any} [options] @returns {Promise<any>} */
+  /** @param {string} userId @param {Pick<EconomyOptions, 'includeTransactions'|'transactionLimit'>} [options] */
   async getUserEconomySummary(userId, options = {}) {
     const { includeTransactions = false, transactionLimit = 10 } = options;
 
@@ -329,14 +351,18 @@ export class EconomyService {
     };
   }
 
-  /** @param {any} userId @returns {Promise<number>} */
+  /** @param {string} userId @returns {Promise<number>} */
   async calculateDailyStreak(userId) {
     const streakKey = `daily:streak:${userId}`;
     const lastDaily = await this.cache.get(`daily:${userId}`);
     const yesterday = new Date();
     yesterday.setDate(yesterday.getDate() - 1);
 
-    let streak = (await this.cache.get(streakKey)) || 0;
+    const cachedStreak = await this.cache.get(streakKey);
+    if (cachedStreak !== null && typeof cachedStreak !== 'number') {
+      throw new TypeError('Cached daily streak must be a number');
+    }
+    let streak = cachedStreak || 0;
 
     if (lastDaily && lastDaily < yesterday.getTime()) {
       streak = 0;
@@ -348,41 +374,54 @@ export class EconomyService {
     return streak;
   }
 
-  /** @param {any} jobId @returns {any} */
+  /** @param {string} jobId @returns {EconomyJob|undefined} */
   getJobById(jobId) {
     const jobs = this.configManager.constant('JOBS') || [];
-    return jobs.find((/** @type {{ id: string }} */ job) => job.id === jobId);
+    if (!Array.isArray(jobs)) throw new TypeError('JOBS configuration must be an array');
+    return jobs.find(
+      (/** @type {unknown} */ job) =>
+        isRecord(job) &&
+        typeof job['id'] === 'string' &&
+        typeof job['name'] === 'string' &&
+        typeof job['min'] === 'number' &&
+        typeof job['max'] === 'number' &&
+        Array.isArray(job['messages']) &&
+        job['messages'].every((message) => typeof message === 'string') &&
+        job['id'] === jobId,
+    );
   }
 
   getRandomJob() {
     const jobs = this.configManager.constant('JOBS') || [];
-    return jobs[Math.floor(Math.random() * jobs.length)];
+    if (!Array.isArray(jobs)) throw new TypeError('JOBS configuration must be an array');
+    const job = jobs[Math.floor(Math.random() * jobs.length)];
+    if (
+      isRecord(job) &&
+      typeof job['id'] === 'string' &&
+      typeof job['name'] === 'string' &&
+      typeof job['min'] === 'number' &&
+      typeof job['max'] === 'number' &&
+      Array.isArray(job['messages']) &&
+      job['messages'].every((message) => typeof message === 'string')
+    ) {
+      return /** @type {EconomyJob} */ (job);
+    }
+    return undefined;
   }
 
   generateSlotsResult() {
     const symbols = ['🍒', '🍋', '🍊', '🍇', '💎', '7️⃣'];
+    const pickSymbol = () => symbols[Math.floor(Math.random() * symbols.length)] ?? '';
     const reels = [
-      [
-        symbols[Math.floor(Math.random() * symbols.length)],
-        symbols[Math.floor(Math.random() * symbols.length)],
-        symbols[Math.floor(Math.random() * symbols.length)],
-      ],
-      [
-        symbols[Math.floor(Math.random() * symbols.length)],
-        symbols[Math.floor(Math.random() * symbols.length)],
-        symbols[Math.floor(Math.random() * symbols.length)],
-      ],
-      [
-        symbols[Math.floor(Math.random() * symbols.length)],
-        symbols[Math.floor(Math.random() * symbols.length)],
-        symbols[Math.floor(Math.random() * symbols.length)],
-      ],
+      [pickSymbol(), pickSymbol(), pickSymbol()],
+      [pickSymbol(), pickSymbol(), pickSymbol()],
+      [pickSymbol(), pickSymbol(), pickSymbol()],
     ];
 
     return reels;
   }
 
-  /** @param {number} betAmount @param {any[][]} result @param {number} houseEdge @returns {number} */
+  /** @param {number} betAmount @param {string[][]} result @param {number} houseEdge @returns {number} */
   calculateSlotsWin(betAmount, result, houseEdge) {
     /** @type {Record<string, number>} */
     const counts = {};
@@ -405,18 +444,24 @@ export class EconomyService {
     return Math.floor(winAmount * (1 - houseEdge));
   }
 
-  /** @param {string} itemName @returns {any} */
+  /** @param {string} itemName @returns {{price: number}|undefined} */
   getShopItem(itemName) {
     const shop = this.configManager.constant('SHOP_ITEMS') || {};
-    return shop[itemName];
+    if (!isRecord(shop)) throw new TypeError('SHOP_ITEMS configuration must be an object');
+    const item = shop[itemName];
+    if (isRecord(item) && typeof item['price'] === 'number') return { price: item['price'] };
+    return undefined;
   }
 
   async getMarketData() {
     const cacheKey = 'economy:market';
 
-    let marketData = await this.cache.get(cacheKey);
+    const cachedMarketData = await this.cache.get(cacheKey);
+    let marketData;
 
-    if (!marketData) {
+    if (isRecord(cachedMarketData)) {
+      marketData = cachedMarketData;
+    } else {
       marketData = {
         topItems: await this.inventoryService.getTopItems(10),
         rareItems: await this.inventoryService.getRareItems(10),
@@ -431,7 +476,7 @@ export class EconomyService {
     return marketData;
   }
 
-  /** @param {any} stats @param {{ start?: number; end?: number }} timeRange @returns {any} */
+  /** @param {Record<string, unknown>} stats @param {{ start?: number; end?: number }} timeRange */
   filterStatsByTimeRange(stats, timeRange) {
     if (!timeRange.start && !timeRange.end) {
       return stats;
@@ -446,12 +491,14 @@ export class EconomyService {
     };
   }
 
-  /** @param {any} stats @returns {any} */
+  /** @param {Record<string, unknown>} stats */
   summarizeStats(stats) {
+    const totalUsers = typeof stats['total_users'] === 'number' ? stats['total_users'] : 0;
+    const totalWealth = typeof stats['total_wealth'] === 'number' ? stats['total_wealth'] : 0;
     return {
-      totalUsers: stats.total_users,
-      totalWealth: stats.total_wealth,
-      averageWealth: stats.total_users > 0 ? Math.floor(stats.total_wealth / stats.total_users) : 0,
+      totalUsers,
+      totalWealth,
+      averageWealth: totalUsers > 0 ? Math.floor(totalWealth / totalUsers) : 0,
     };
   }
 

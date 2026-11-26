@@ -26,7 +26,7 @@ const ask = (q) =>
     rl.question(q, resolve);
   });
 
-/** @type {any|null} */
+/** @type {import('baileys').WASocket|null} */
 let currentSocket = null;
 /** @type {Awaited<ReturnType<typeof useSqliteAuthState>>|null} */
 let currentAuthState = null;
@@ -74,7 +74,11 @@ const startSocketAttempt = async () => {
   if (shuttingDown) return;
 
   if (currentSocket) {
-    currentSocket.ev.removeAllListeners();
+    currentSocket.ev.removeAllListeners('connection.update');
+    currentSocket.ev.removeAllListeners('creds.update');
+    currentSocket.ev.removeAllListeners('lid-mapping.update');
+    currentSocket.ev.removeAllListeners('messages.upsert');
+    currentSocket.ev.removeAllListeners('group-participants.update');
     try {
       currentSocket.ws.close();
     } catch (error) {
@@ -146,8 +150,18 @@ const startSocketAttempt = async () => {
       const { connection, lastDisconnect } = events['connection.update'];
 
       if (connection === 'close') {
-        const disconnectError = /** @type {any} */ (lastDisconnect?.error);
-        const code = disconnectError?.output?.statusCode;
+        const disconnectError = lastDisconnect?.error;
+        const output =
+          typeof disconnectError === 'object' &&
+          disconnectError !== null &&
+          'output' in disconnectError
+            ? disconnectError.output
+            : undefined;
+        const statusCode =
+          typeof output === 'object' && output !== null && 'statusCode' in output
+            ? output.statusCode
+            : undefined;
+        const code = typeof statusCode === 'number' ? statusCode : undefined;
         connectionSupervisor?.handleDisconnect(code, disconnectError);
       }
 
@@ -192,11 +206,15 @@ const closeCurrentSocket = async () => {
   currentSocket = null;
   if (!socket) return;
 
-  socket.ev.removeAllListeners();
+  socket.ev.removeAllListeners('connection.update');
+  socket.ev.removeAllListeners('creds.update');
+  socket.ev.removeAllListeners('lid-mapping.update');
+  socket.ev.removeAllListeners('messages.upsert');
+  socket.ev.removeAllListeners('group-participants.update');
   const ws = socket.ws;
   if (!ws) return;
 
-  if (ws.readyState !== 1) {
+  if (!ws.isOpen) {
     try {
       ws.close();
     } catch {
@@ -236,7 +254,11 @@ export const shutdownSocket = async () => {
 
 connectionSupervisor = new ConnectionSupervisor({
   connect: startSocketAttempt,
-  logger: baileysLogger,
+  logger: {
+    warn: (message, data) => baileysLogger.warn(data ?? {}, message),
+    info: (message) => baileysLogger.info(message),
+    error: (message, data) => baileysLogger.error(data ?? {}, message),
+  },
   onStop: async () => {
     await shutdownSocket();
     process.exit(1);

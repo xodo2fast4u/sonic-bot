@@ -5,8 +5,8 @@ import { getErrorMessage } from '../../utils/error-message.js';
 
 /**
  * Finds a direct or quoted image message.
- * @param {any} msg
- * @returns {any|null}
+ * @param {import('baileys').WAMessage} msg
+ * @returns {import('baileys').WAMessage|null}
  */
 const getImageSource = (msg) => {
   const content = extractMessageContent(msg?.message);
@@ -28,7 +28,7 @@ const getImageSource = (msg) => {
     quotedContent?.stickerMessage ||
     quotedContent?.documentMessage?.mimetype?.startsWith('image/')
   ) {
-    return { key: msg?.key, message: quoted };
+    return { ...msg, message: quoted };
   }
 
   return null;

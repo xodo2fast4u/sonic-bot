@@ -2,21 +2,65 @@ import { promises as fs } from 'fs';
 import { join } from 'path';
 import { URLSearchParams } from 'url';
 
-const HOME = 'https://ytmp3.gl/';
-const DOMAIN = 'ytmp3.gl';
-const ORIGIN = 'https://ytmp3.gl';
-const API_HOSTS = [
-  'https://gamma.gammacloud.net/api/v1',
-  'https://ooocoo.gammacloud.net/api/v1',
-  'https://gammacloud.net/api/v1',
-];
+const HOME = 'https://y2mate.gs/';
+const DOMAIN = 'y2mate.gs';
+const ORIGIN = 'https://y2mate.gs';
+const API_BASE_URL = 'https://eta.etacloud.org/api/v1';
 const FORMAT = 'mp3';
-const UA = 'Mozilla/5.0 (X11; Linux x86_64; rv:155.0) Gecko/20100101 Firefox/155.0';
+const UA =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36';
+
+/**
+ * @typedef {{ key?: string }} AuthorizationResponse
+ * @typedef {{ convertURL?: string }} InitializationResponse
+ * @typedef {{ response: ConversionResponse, followedRedirect: boolean }} ConvertedResponse
+ * @typedef {{
+ *   redirect?: string | number,
+ *   redirectURL?: string,
+ *   progressURL?: string,
+ *   progress?: string | number,
+ *   title?: string,
+ *   downloadURL?: string
+ * }} ConversionResponse
+ */
+
+/**
+ * @param {unknown} value
+ * @returns {value is Record<string, unknown>}
+ */
+function isRecord(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+/**
+ * @param {Record<string, unknown>} response
+ * @returns {ConversionResponse}
+ */
+function toConversionResponse(response) {
+  return {
+    ...(typeof response['redirect'] === 'string' || typeof response['redirect'] === 'number'
+      ? { redirect: response['redirect'] }
+      : {}),
+    ...(typeof response['redirectURL'] === 'string'
+      ? { redirectURL: response['redirectURL'] }
+      : {}),
+    ...(typeof response['progressURL'] === 'string'
+      ? { progressURL: response['progressURL'] }
+      : {}),
+    ...(typeof response['progress'] === 'string' || typeof response['progress'] === 'number'
+      ? { progress: response['progress'] }
+      : {}),
+    ...(typeof response['title'] === 'string' ? { title: response['title'] } : {}),
+    ...(typeof response['downloadURL'] === 'string'
+      ? { downloadURL: response['downloadURL'] }
+      : {}),
+  };
+}
 
 function browserHeaders(extra = {}) {
   return {
-    Accept: 'application/json, text/plain, */*',
-    'Accept-Language': 'en-US,en;q=0.5',
+    Accept: '*/*',
+    'Accept-Language': 'en-US,en;q=0.6',
     Origin: ORIGIN,
     Referer: HOME,
     'User-Agent': UA,
@@ -156,7 +200,7 @@ function findFirstVideoId(value) {
     return null;
   }
 
-  if (typeof value !== 'object') {
+  if (!isRecord(value)) {
     return null;
   }
 
@@ -179,17 +223,15 @@ function findFirstVideoId(value) {
   ]);
 
   for (const key of rendererKeys) {
-    const nested = /** @type {any} */ (value)[key];
+    const nested = value[key];
     if (nested && typeof nested === 'object') {
       const found = findFirstVideoId(nested);
       if (found) return found;
     }
   }
 
-  const directVideoId = /** @type {any} */ (value).videoId;
-  const hasResultShape = Object.keys(/** @type {Record<string, unknown>} */ (value)).some((key) =>
-    resultShapeKeys.has(key),
-  );
+  const directVideoId = value['videoId'];
+  const hasResultShape = Object.keys(value).some((key) => resultShapeKeys.has(key));
 
   if (
     typeof directVideoId === 'string' &&
@@ -200,7 +242,7 @@ function findFirstVideoId(value) {
     return directVideoId;
   }
 
-  for (const nested of Object.values(/** @type {Record<string, unknown>} */ (value))) {
+  for (const nested of Object.values(value)) {
     if (nested && typeof nested === 'object') {
       const found = findFirstVideoId(nested);
       if (found) return found;
@@ -343,7 +385,7 @@ export async function resolveVideoId(input, options = {}) {
 /**
  * @param {string} url
  * @param {Record<string, string>} [headers]
- * @returns {Promise<any>}
+ * @returns {Promise<Record<string, unknown>>}
  */
 async function getJson(url, headers = {}) {
   const response = await fetch(url, {
@@ -354,92 +396,68 @@ async function getJson(url, headers = {}) {
 
   const text = await response.text();
 
+  /** @type {unknown} */
   let body;
 
   try {
     body = JSON.parse(text);
   } catch {
+    const endpoint = new URL(url);
     throw new Error(
-      `Expected JSON from ${url}, received HTTP ${response.status}: ${text.slice(0, 500)}`,
+      `Expected JSON from ${endpoint.origin}${endpoint.pathname}, received HTTP ${response.status}: ${text.slice(0, 500)}`,
     );
   }
 
-  if (!response.ok) {
-    throw new Error(`HTTP ${response.status} from ${url}: ${JSON.stringify(body)}`);
+  if (!isRecord(body)) {
+    const endpoint = new URL(url);
+    throw new Error(`Expected a JSON object from ${endpoint.origin}${endpoint.pathname}`);
   }
 
-  if (Number(body.error ?? body.err ?? 0) > 0) {
-    throw new Error(`API error ${body.error ?? body.err}: ${JSON.stringify(body)}`);
+  if (!response.ok) {
+    const endpoint = new URL(url);
+    throw new Error(
+      `HTTP ${response.status} from ${endpoint.origin}${endpoint.pathname}: ${JSON.stringify(body)}`,
+    );
+  }
+
+  const errorCode = body['error'] ?? body['err'] ?? 0;
+  if (Number(errorCode) > 0) {
+    throw new Error(`API error ${errorCode}: ${JSON.stringify(body)}`);
   }
 
   return body;
 }
 
 export async function fetchCurrentApiKey() {
-  const response = await fetch(HOME, {
-    method: 'GET',
-    headers: {
-      Accept:
-        'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
-      'Accept-Language': 'en-US,en;q=0.5',
-      'User-Agent': UA,
-      'Sec-Fetch-Dest': 'document',
-      'Sec-Fetch-Mode': 'navigate',
-      'Sec-Fetch-Site': 'none',
-      'Sec-Fetch-User': '?1',
-      'Upgrade-Insecure-Requests': '1',
-      Priority: 'u=0, i',
-    },
-    redirect: 'follow',
-  });
-
-  const html = await response.text();
-
-  if (!response.ok) {
-    throw new Error(`Failed to load ${HOME}: HTTP ${response.status}: ${html.slice(0, 1000)}`);
+  const apiKey = 'y2mate_3bf573e166560094af6dd7eae06709db866e5b28dfb0189b8a9f254ff8119aee';
+  if (!apiKey) {
+    throw new Error('apiKey is not available');
   }
 
-  const match = html.match(/\bvar\s+apiKey\s*=\s*['"]([^'"]+)['"]\s*;/);
-  if (!match) {
-    throw new Error('Could not extract apiKey from ytmp3.gl');
-  }
-
-  return match[1];
+  return apiKey;
 }
 
 /**
  * @param {string} path
  * @param {Record<string, string>} [headers]
  * @param {Record<string, string | number | boolean>} [query]
- * @returns {Promise<any>}
+ * @returns {Promise<Record<string, unknown>>}
  */
-async function getJsonFromAnyApiHost(path, headers = {}, query = {}) {
+async function getJsonFromApi(path, headers = {}, query = {}) {
   const params = new URLSearchParams();
 
   for (const [key, value] of Object.entries(query)) {
     params.set(key, String(value));
   }
 
-  const search = params.toString();
-  const errors = [];
-
-  for (const host of API_HOSTS) {
-    const url = `${host.replace(/\/$/, '')}${path}${search ? `?${search}` : ''}`;
-
-    try {
-      return await getJson(url, headers);
-    } catch (error) {
-      const detail = error instanceof Error ? error.message : String(error);
-      errors.push(`${host}: ${detail}`);
-    }
-  }
-
-  throw new Error(`All Gamma Cloud API hosts failed: ${errors.join(' | ')}`);
+  const url = new URL(`${API_BASE_URL}${path}`);
+  url.search = params.toString();
+  return getJson(url.toString(), headers);
 }
 
 /**
  * @param {string} [apiKey]
- * @returns {Promise<any>}
+ * @returns {Promise<AuthorizationResponse>}
  */
 export async function authorize(apiKey) {
   const resolvedKey =
@@ -449,7 +467,7 @@ export async function authorize(apiKey) {
     throw new Error('No valid YouTube API key available');
   }
 
-  return getJsonFromAnyApiHost(
+  const response = await getJsonFromApi(
     '/auth',
     {},
     {
@@ -457,14 +475,18 @@ export async function authorize(apiKey) {
       _: Date.now(),
     },
   );
+
+  return {
+    ...(typeof response['key'] === 'string' ? { key: response['key'] } : {}),
+  };
 }
 
 /**
  * @param {string} key
- * @returns {Promise<any>}
+ * @returns {Promise<InitializationResponse>}
  */
 async function initialize(key) {
-  return getJsonFromAnyApiHost(
+  const response = await getJsonFromApi(
     '/init',
     {
       Authorization: `Bearer ${key}`,
@@ -473,6 +495,10 @@ async function initialize(key) {
       _: Date.now(),
     },
   );
+
+  return {
+    ...(typeof response['convertURL'] === 'string' ? { convertURL: response['convertURL'] } : {}),
+  };
 }
 
 /**
@@ -491,30 +517,37 @@ function buildConvertUrl(base, videoId) {
 /**
  * @param {string} convertUrl
  * @param {string} videoId
- * @returns {Promise<any>}
+ * @returns {Promise<ConvertedResponse>}
  */
 async function convert(convertUrl, videoId) {
   let current = buildConvertUrl(convertUrl, videoId);
+  let followedRedirect = false;
 
   for (let i = 0; i < 10; i++) {
-    const result = await getJson(current);
+    const result = toConversionResponse(await getJson(current));
 
-    if (Number(result.redirect) === 1 && result.redirectURL) {
+    if (Number(result.redirect) === 1 && typeof result.redirectURL === 'string') {
       current = buildConvertUrl(result.redirectURL, videoId);
+      followedRedirect = true;
       continue;
     }
 
-    return result;
+    return { response: result, followedRedirect };
   }
 
   throw new Error('Conversion redirect limit exceeded');
 }
 
 /**
- * @param {any} result
- * @returns {Promise<any>}
+ * @param {ConversionResponse} result
+ * @param {boolean} followedRedirect
+ * @returns {Promise<ConversionResponse>}
  */
-async function waitForConversion(result) {
+async function waitForConversion(result, followedRedirect) {
+  if (followedRedirect) {
+    return result;
+  }
+
   if (!result.progressURL) {
     return result;
   }
@@ -525,7 +558,7 @@ async function waitForConversion(result) {
     const url = new URL(result.progressURL);
     url.searchParams.set('_', String(Date.now()));
 
-    const progress = await getJson(url.toString());
+    const progress = toConversionResponse(await getJson(url.toString()));
 
     if (progress.title) {
       title = progress.title;
@@ -545,21 +578,11 @@ async function waitForConversion(result) {
 }
 
 /**
- * @param {any} result
- * @param {boolean|undefined} geo
- * @returns {Promise<any>}
+ * @param {ConvertedResponse} conversion
+ * @returns {Promise<ConversionResponse>}
  */
-async function finishConversion(result, geo) {
-  if (geo) {
-    await sleep(9000);
-
-    return {
-      title: result.title || '',
-      downloadURL: result.downloadURL || '',
-    };
-  }
-
-  return waitForConversion(result);
+async function finishConversion({ response, followedRedirect }) {
+  return waitForConversion(response, followedRedirect);
 }
 
 /**
@@ -614,7 +637,11 @@ export async function download(downloadURL, videoId, title, outputDir = process.
 
   const response = await fetch(url, {
     method: 'GET',
-    headers: browserHeaders(),
+    headers: browserHeaders({
+      Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+      'Sec-Fetch-Mode': 'navigate',
+      'Sec-Fetch-Dest': 'document',
+    }),
     redirect: 'follow',
   });
 
@@ -677,8 +704,8 @@ export async function downloadSongFromQuery(input, outputDir = process.cwd()) {
     throw new Error(`Initialization response did not contain convertURL: ${JSON.stringify(init)}`);
   }
 
-  let result = await convert(init.convertURL, videoId);
-  result = await finishConversion(result, auth.geo);
+  const conversion = await convert(init.convertURL, videoId);
+  const result = await finishConversion(conversion);
 
   if (!result.downloadURL) {
     throw new Error(`Conversion response did not contain downloadURL: ${JSON.stringify(result)}`);
@@ -714,7 +741,6 @@ async function main() {
   process.stdout.write('Fetching current API key\n');
 
   const apiKey = await fetchCurrentApiKey();
-  process.stdout.write(`Using API key: ${apiKey}\n`);
   process.stdout.write('Authorizing\n');
 
   const auth = await authorize(apiKey);
@@ -733,8 +759,8 @@ async function main() {
 
   process.stdout.write('Converting\n');
 
-  let result = await convert(init.convertURL, videoId);
-  result = await finishConversion(result, auth.geo);
+  const conversion = await convert(init.convertURL, videoId);
+  const result = await finishConversion(conversion);
 
   if (!result.downloadURL) {
     throw new Error(`Conversion response did not contain downloadURL: ${JSON.stringify(result)}`);

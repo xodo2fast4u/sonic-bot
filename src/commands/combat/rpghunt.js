@@ -54,6 +54,7 @@ export default {
         ? `💀 *You venture into the boss chamber...*\n${monster.emoji} *${monster.name}* awaits!`
         : `🗺️ *You head into the wilds...*\n${monster.emoji} A *${monster.name}* appears!`,
     );
+    if (!loadingMsg) return;
 
     const result = simulateMonsterCombat(char, monster);
 

@@ -1,10 +1,25 @@
 import { EventEmitter } from 'events';
 import { container } from '../core/container.js';
 
+/**
+ * @typedef {{ info: (message: string) => void }} MetricsLogger
+ */
+
+/**
+ * @param {MetricsLogger|null} logger
+ * @returns {MetricsLogger}
+ */
+function requireLogger(logger) {
+  if (!logger) {
+    throw new Error('Metrics collector logger is not initialized');
+  }
+  return logger;
+}
+
 export class MetricsCollector extends EventEmitter {
   constructor() {
     super();
-    /** @type {Map<string, any>} */
+    /** @type {Map<string, unknown>} */
     this.metrics = new Map();
     /** @type {Map<string, number>} */
     this.counters = new Map();
@@ -14,11 +29,11 @@ export class MetricsCollector extends EventEmitter {
     this.histograms = new Map();
     /** @type {Map<string, number>} */
     this.gauges = new Map();
-    /** @type {any|null} */
+    /** @type {MetricsLogger|null} */
     this.logger = null;
-    /** @type {any|null} */
+    /** @type {unknown|null} */
     this.configManager = null;
-    /** @type {any|null} */
+    /** @type {NodeJS.Timeout|null} */
     this.collectionInterval = null;
     this.startTime = Date.now();
   }
@@ -29,7 +44,7 @@ export class MetricsCollector extends EventEmitter {
 
     this.startCollection();
 
-    this.logger.info('Metrics collector initialized');
+    requireLogger(this.logger).info('Metrics collector initialized');
   }
 
   startCollection() {
@@ -49,8 +64,12 @@ export class MetricsCollector extends EventEmitter {
 
   /** @param {string} name @param {number} [value] @param {Record<string,string>} [tags] */
   /** @param {string} name @param {number} [value] @param {Record<string,string>} [tags] */
-  incrementCounter(name, value = 1, tags = {}) {
-    const key = this.createKey(name, /** @type {any} */ (tags));
+  incrementCounter(
+    /** @type {string} */ name,
+    /** @type {number} */ value = 1,
+    /** @type {Record<string, string>} */ tags = {},
+  ) {
+    const key = this.createKey(name, tags);
 
     if (!this.counters.has(key)) {
       this.counters.set(key, 0);
@@ -65,7 +84,7 @@ export class MetricsCollector extends EventEmitter {
   /** @param {string} name @param {number} duration @param {Record<string,string>} [tags] */
   /** @param {string} name @param {number} duration @param {Record<string,string>} [tags] */
   recordTimer(name, duration, tags = {}) {
-    const key = this.createKey(name, /** @type {any} */ (tags));
+    const key = this.createKey(name, tags);
 
     if (!this.timers.has(key)) {
       this.timers.set(key, []);
@@ -81,7 +100,7 @@ export class MetricsCollector extends EventEmitter {
   /** @param {string} name @param {number} value @param {Record<string,string>} [tags] */
   /** @param {string} name @param {number} value @param {Record<string,string>} [tags] */
   recordHistogram(name, value, tags = {}) {
-    const key = this.createKey(name, /** @type {any} */ (tags));
+    const key = this.createKey(name, tags);
 
     if (!this.histograms.has(key)) {
       this.histograms.set(key, {
@@ -93,7 +112,7 @@ export class MetricsCollector extends EventEmitter {
       });
     }
 
-    const histogram = /** @type {any} */ (this.histograms.get(key));
+    const histogram = this.histograms.get(key);
     if (histogram) {
       histogram.count++;
       histogram.sum += value;
@@ -109,16 +128,16 @@ export class MetricsCollector extends EventEmitter {
   /** @param {string} name @param {number} value @param {Record<string,string>} [tags] */
   /** @param {string} name @param {number} value @param {Record<string,string>} [tags] */
   setGauge(name, value, tags = {}) {
-    const key = this.createKey(name, /** @type {any} */ (tags));
+    const key = this.createKey(name, tags);
     this.gauges.set(key, value);
 
     this.emit('metric:gauge', { name, value, tags, timestamp: Date.now() });
   }
 
-  /** @param {string} name @param {any} value @param {Record<string,string>} [tags] */
-  /** @param {string} name @param {any} value @param {Record<string,string>} [tags] */
+  /** @param {string} name @param {unknown} value @param {Record<string,string>} [tags] */
+  /** @param {string} name @param {unknown} value @param {Record<string,string>} [tags] */
   recordMetric(name, value, tags = {}) {
-    const key = this.createKey(name, /** @type {any} */ (tags));
+    const key = this.createKey(name, tags);
     this.metrics.set(key, {
       value,
       timestamp: Date.now(),
@@ -131,14 +150,14 @@ export class MetricsCollector extends EventEmitter {
   /** @param {string} name @param {Record<string,string>} [tags] */
   /** @param {string} name @param {Record<string,string>} [tags] */
   getCounter(name, tags = {}) {
-    const key = this.createKey(name, /** @type {any} */ (tags));
+    const key = this.createKey(name, tags);
     return this.counters.get(key) || 0;
   }
 
   /** @param {string} name @param {Record<string,string>} [tags] */
   /** @param {string} name @param {Record<string,string>} [tags] */
   getTimerStats(name, tags = {}) {
-    const key = this.createKey(name, /** @type {any} */ (tags));
+    const key = this.createKey(name, tags);
     const values = this.timers.get(key) || [];
 
     if (values.length === 0) {
@@ -166,7 +185,7 @@ export class MetricsCollector extends EventEmitter {
   /** @param {string} name @param {Record<string,string>} [tags] */
   /** @param {string} name @param {Record<string,string>} [tags] */
   getHistogramStats(name, tags = {}) {
-    const key = this.createKey(name, /** @type {any} */ (tags));
+    const key = this.createKey(name, tags);
     const histogram = this.histograms.get(key);
 
     if (!histogram) {
@@ -190,7 +209,7 @@ export class MetricsCollector extends EventEmitter {
   /** @param {string} name @param {Record<string,string>} [tags] */
   /** @param {string} name @param {Record<string,string>} [tags] */
   getGauge(name, tags = {}) {
-    const key = this.createKey(name, /** @type {any} */ (tags));
+    const key = this.createKey(name, tags);
     return this.gauges.get(key);
   }
 
@@ -219,7 +238,7 @@ export class MetricsCollector extends EventEmitter {
   /** @param {string} pattern */
   getMetricsByPattern(pattern) {
     const regex = new RegExp(pattern);
-    /** @type {{counters:Record<string,number>,timers:Record<string,any>,histograms:Record<string,any>,gauges:Record<string,number>,metrics:Record<string,any>}} */
+    /** @type {{counters:Record<string,number>,timers:Record<string,unknown>,histograms:Record<string,unknown>,gauges:Record<string,number>,metrics:Record<string,unknown>}} */
     const result = {
       counters: {},
       timers: {},
@@ -296,7 +315,7 @@ export class MetricsCollector extends EventEmitter {
     this.metrics.clear();
 
     this.emit('metrics:reset', { timestamp: Date.now() });
-    this.logger.info('All metrics reset');
+    requireLogger(this.logger).info('All metrics reset');
   }
 
   /** @param {string} pattern */
@@ -334,7 +353,7 @@ export class MetricsCollector extends EventEmitter {
     }
 
     this.emit('metrics:reset:pattern', { pattern, timestamp: Date.now() });
-    this.logger.info(`Metrics reset for pattern: ${pattern}`);
+    requireLogger(this.logger).info(`Metrics reset for pattern: ${pattern}`);
   }
 
   /** @param {string} name @param {Record<string,string>} tags */
@@ -472,7 +491,7 @@ export class MetricsCollector extends EventEmitter {
     this.reset();
     this.removeAllListeners();
 
-    this.logger.info('Metrics collector destroyed');
+    requireLogger(this.logger).info('Metrics collector destroyed');
   }
 }
 

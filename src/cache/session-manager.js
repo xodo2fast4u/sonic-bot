@@ -2,6 +2,43 @@ import { container } from '../core/container.js';
 import { UnauthorizedError } from '../core/errors.js';
 import { getErrorMessage } from '../utils/error-message.js';
 
+/** @typedef {{info: (message: unknown, ...args: unknown[]) => void, debug: (message: unknown, ...args: unknown[]) => void, warn: (message: unknown, ...args: unknown[]) => void}} SessionLogger */
+
+/**
+ * @typedef {{
+ *   userId: string,
+ *   createdAt: number,
+ *   lastAccessed: number,
+ *   accessCount: number,
+ *   permissions: string[],
+ *   metadata: [string, unknown][],
+ *   groupMemberships: string[],
+ *   adminGroups: string[]
+ * }} SerializedUserSession
+ */
+
+/** @param {unknown} value @returns {value is SerializedUserSession} */
+const isSerializedUserSession = (value) => {
+  if (typeof value !== 'object' || value === null) return false;
+  const record = /** @type {Record<string, unknown>} */ (value);
+  return (
+    typeof record['userId'] === 'string' &&
+    typeof record['createdAt'] === 'number' &&
+    typeof record['lastAccessed'] === 'number' &&
+    typeof record['accessCount'] === 'number' &&
+    Array.isArray(record['permissions']) &&
+    record['permissions'].every((permission) => typeof permission === 'string') &&
+    Array.isArray(record['metadata']) &&
+    record['metadata'].every(
+      (entry) => Array.isArray(entry) && entry.length === 2 && typeof entry[0] === 'string',
+    ) &&
+    Array.isArray(record['groupMemberships']) &&
+    record['groupMemberships'].every((groupId) => typeof groupId === 'string') &&
+    Array.isArray(record['adminGroups']) &&
+    record['adminGroups'].every((groupId) => typeof groupId === 'string')
+  );
+};
+
 class UserSession {
   /** @param {string} userId */
   constructor(userId) {
@@ -59,7 +96,7 @@ class UserSession {
     return this.groupMemberships.has(groupId);
   }
 
-  /** @param {string} key @param {any} value */
+  /** @param {string} key @param {unknown} value */
   setMetadata(key, value) {
     this.metadata.set(key, value);
   }
@@ -90,14 +127,15 @@ class UserSession {
 
 export class SessionManager {
   constructor() {
+    /** @type {Map<string, UserSession>} */
     this.sessions = new Map();
-    /** @type {any|null} */
+    /** @type {SessionLogger|null} */
     this.logger = null;
-    /** @type {any|null} */
+    /** @type {import('./cache-manager.js').CacheManager|null} */
     this.cache = null;
-    /** @type {any|null} */
+    /** @type {import('../config/config-manager.js').ConfigManager|null} */
     this.configManager = null;
-    /** @type {any|null} */
+    /** @type {typeof import('../utils/utils.js')|null} */
     this.utils = null;
     this.initialized = false;
     /** @type {ReturnType<typeof setInterval>|null} */
@@ -106,16 +144,46 @@ export class SessionManager {
 
   async initialize() {
     this.logger = container.resolve('logger');
-    this.cache = container.resolve('cache');
-    this.configManager = container.resolve('configManager');
-    this.utils = container.resolve('utils');
+    this.cache = /** @type {import('./cache-manager.js').CacheManager} */ (
+      container.resolve('cache')
+    );
+    this.configManager = /** @type {import('../config/config-manager.js').ConfigManager} */ (
+      container.resolve('configManager')
+    );
+    this.utils = /** @type {typeof import('../utils/utils.js')} */ (container.resolve('utils'));
 
     this.startCleanupTimer();
 
     await this.loadFromCache();
 
     this.initialized = true;
-    this.logger.info('Session manager initialized');
+    this.getLogger().info('Session manager initialized');
+  }
+
+  getLogger() {
+    if (!this.logger) throw new Error('Session logger is not initialized');
+    return this.logger;
+  }
+
+  getCache() {
+    if (!this.cache) throw new Error('Session cache is not initialized');
+    return this.cache;
+  }
+
+  getConfigManager() {
+    if (!this.configManager) throw new Error('Session config manager is not initialized');
+    return this.configManager;
+  }
+
+  getUtils() {
+    if (!this.utils) throw new Error('Session utilities are not initialized');
+    return this.utils;
+  }
+
+  getCacheTtl() {
+    const ttl = this.getConfigManager().constant('CACHE_TTL_USER');
+    if (typeof ttl !== 'number') throw new TypeError('CACHE_TTL_USER must be a number');
+    return ttl;
   }
 
   /** @param {string} userId @param {boolean} [createIfMissing] */
@@ -124,7 +192,7 @@ export class SessionManager {
       throw new Error('Session manager not initialized');
     }
 
-    const normalizedId = this.utils.jid.fromUser(userId);
+    const normalizedId = this.getUtils().jid.fromUser(userId);
     if (!normalizedId) {
       throw new UnauthorizedError(userId, 'session');
     }
@@ -146,6 +214,13 @@ export class SessionManager {
     return session;
   }
 
+  /** @param {string} userId */
+  async requireSession(userId) {
+    const session = await this.getSession(userId);
+    if (!session) throw new Error(`Failed to create session for ${userId}`);
+    return session;
+  }
+
   /** @param {string} userId @param {string} permission @param {{ groupId?: string }} [context] */
   async hasPermission(userId, permission, context = {}) {
     const session = await this.getSession(userId);
@@ -158,7 +233,7 @@ export class SessionManager {
       return true;
     }
 
-    if (this.utils.isOwner(userId)) {
+    if (this.getUtils().isOwner(userId)) {
       session.addPermission('*');
       return true;
     }
@@ -172,11 +247,11 @@ export class SessionManager {
 
   /** @param {string} userId @param {string} permission */
   async grantPermission(userId, permission) {
-    const session = await this.getSession(userId);
+    const session = await this.requireSession(userId);
     session.addPermission(permission);
     await this.saveSessionToCache(userId);
 
-    this.logger.debug('Permission granted', { userId, permission });
+    this.getLogger().debug('Permission granted', { userId, permission });
   }
 
   /** @param {string} userId @param {string} permission */
@@ -186,13 +261,13 @@ export class SessionManager {
       session.removePermission(permission);
       await this.saveSessionToCache(userId);
 
-      this.logger.debug('Permission revoked', { userId, permission });
+      this.getLogger().debug('Permission revoked', { userId, permission });
     }
   }
 
   /** @param {string} userId @param {string} groupId @param {boolean} [isAdmin] */
   async updateGroupMembership(userId, groupId, isAdmin = false) {
-    const session = await this.getSession(userId);
+    const session = await this.requireSession(userId);
     session.addGroup(groupId, isAdmin);
     await this.saveSessionToCache(userId);
   }
@@ -206,9 +281,9 @@ export class SessionManager {
     }
   }
 
-  /** @param {string} userId @param {string} key @param {any} value */
+  /** @param {string} userId @param {string} key @param {unknown} value */
   async setMetadata(userId, key, value) {
-    const session = await this.getSession(userId);
+    const session = await this.requireSession(userId);
     session.setMetadata(key, value);
     await this.saveSessionToCache(userId);
   }
@@ -221,11 +296,11 @@ export class SessionManager {
 
   /** @param {string} userId */
   async clearSession(userId) {
-    const normalizedId = this.utils.jid.fromUser(userId);
+    const normalizedId = this.getUtils().jid.fromUser(userId);
     this.sessions.delete(normalizedId);
-    await this.cache.delete(`session:${normalizedId}`);
+    await this.getCache().delete(`session:${normalizedId}`);
 
-    this.logger.debug('Session cleared', { userId: normalizedId });
+    this.getLogger().debug('Session cleared', { userId: normalizedId });
   }
 
   /** @param {string} userId */
@@ -245,7 +320,7 @@ export class SessionManager {
       totalGroupMemberships: 0,
     };
 
-    const maxAge = this.configManager.constant('CACHE_TTL_USER');
+    const maxAge = this.getCacheTtl();
 
     for (const session of this.sessions.values()) {
       if (session.isExpired(maxAge)) {
@@ -331,15 +406,18 @@ export class SessionManager {
       adminGroups: Array.from(session.adminGroups),
     };
 
-    const ttl = this.configManager.constant('CACHE_TTL_USER');
-    await this.cache.set(`session:${userId}`, data, ttl);
+    const ttl = this.getCacheTtl();
+    await this.getCache().set(`session:${userId}`, data, ttl);
   }
 
   /** @param {string} userId */
   async loadSessionFromCache(userId) {
     try {
-      const data = await this.cache.get(`session:${userId}`);
+      const data = await this.getCache().get(`session:${userId}`);
       if (!data) return;
+      if (!isSerializedUserSession(data)) {
+        throw new TypeError(`Invalid cached session data for ${userId}`);
+      }
 
       const session = new UserSession(userId);
       session.createdAt = data.createdAt;
@@ -361,7 +439,7 @@ export class SessionManager {
 
       this.sessions.set(userId, session);
     } catch (error) {
-      this.logger.warn('Failed to load session from cache', {
+      this.getLogger().warn('Failed to load session from cache', {
         userId,
         error: getErrorMessage(error),
       });
@@ -370,7 +448,7 @@ export class SessionManager {
 
   async loadFromCache() {
     try {
-      const keys = await this.cache.keys('session:*');
+      const keys = await this.getCache().keys('session:*');
       let loaded = 0;
 
       for (const key of keys) {
@@ -379,14 +457,16 @@ export class SessionManager {
         loaded++;
       }
 
-      this.logger.debug('Sessions loaded from cache', { loaded });
+      this.getLogger().debug('Sessions loaded from cache', { loaded });
     } catch (error) {
-      this.logger.warn('Failed to load sessions from cache', { error: getErrorMessage(error) });
+      this.getLogger().warn('Failed to load sessions from cache', {
+        error: getErrorMessage(error),
+      });
     }
   }
 
   async cleanup() {
-    const maxAge = this.configManager.constant('CACHE_TTL_USER');
+    const maxAge = this.getCacheTtl();
     const expired = [];
 
     for (const [userId, session] of this.sessions) {
@@ -397,11 +477,11 @@ export class SessionManager {
 
     for (const userId of expired) {
       this.sessions.delete(userId);
-      await this.cache.delete(`session:${userId}`);
+      await this.getCache().delete(`session:${userId}`);
     }
 
     if (expired.length > 0) {
-      this.logger.debug('Session cleanup', { expired: expired.length });
+      this.getLogger().debug('Session cleanup', { expired: expired.length });
     }
 
     return expired.length;
@@ -425,7 +505,7 @@ export class SessionManager {
   }
 
   async exportSessions() {
-    /** @type {Record<string, any>} */
+    /** @type {Record<string, unknown>} */
     const sessions = {};
 
     for (const [userId, session] of this.sessions) {
@@ -437,9 +517,9 @@ export class SessionManager {
 
   async clearAllSessions() {
     this.sessions.clear();
-    await this.cache.deletePattern('session:*');
+    await this.getCache().deletePattern('session:*');
 
-    this.logger.info('All sessions cleared');
+    this.getLogger().info('All sessions cleared');
   }
 
   async destroy() {
@@ -447,7 +527,7 @@ export class SessionManager {
     await this.clearAllSessions();
     this.initialized = false;
 
-    this.logger.info('Session manager destroyed');
+    this.getLogger().info('Session manager destroyed');
   }
 }
 

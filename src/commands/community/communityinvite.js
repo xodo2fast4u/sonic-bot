@@ -4,7 +4,7 @@ import { getErrorMessage } from '../../utils/error-message.js';
 
 const extractInviteCode = (value = '') => value.replace('https://chat.whatsapp.com/', '').trim();
 
-/** @param {string[]} args @param {any} msg @param {any} sonic */
+/** @param {string[]} args @param {import('baileys').WAMessage} msg @param {import('baileys').WASocket} sonic */
 const parseTarget = async (args, msg, sonic) => {
   if (args[1]) return jid.toUser(args[1]);
   return await getTarget(msg, sonic);
@@ -17,6 +17,7 @@ export default {
 
   run: async ({ text, sonic, msg }, args) => {
     const action = args[0]?.toLowerCase();
+    const communityJid = msg.key.remoteJid;
     if (!action)
       return text(
         `${e.warn} Use: communityinvite <invite|revoke|accept|info|revokev4|acceptv4> ...`,
@@ -24,12 +25,14 @@ export default {
 
     try {
       if (action === 'invite') {
-        const code = await sonic.communityInviteCode(msg.key.remoteJid);
+        if (!communityJid) return text(`${e.warn} Run this command in a community.`);
+        const code = await sonic.communityInviteCode(communityJid);
         return text(`${e.check} Invite link: https://chat.whatsapp.com/${code}`);
       }
 
       if (action === 'revoke') {
-        const code = await sonic.communityRevokeInvite(msg.key.remoteJid);
+        if (!communityJid) return text(`${e.warn} Run this command in a community.`);
+        const code = await sonic.communityRevokeInvite(communityJid);
         return text(`${e.check} Invite revoked. New code: ${code}`);
       }
 
@@ -50,9 +53,10 @@ export default {
       }
 
       if (action === 'revokev4') {
+        if (!communityJid) return text(`${e.warn} Run this command in a community.`);
         const target = await parseTarget(args, msg, sonic);
         if (!target) return text(`${e.warn} Mention or provide invited user number.`);
-        await sonic.communityRevokeInviteV4(msg.key.remoteJid, target);
+        await sonic.communityRevokeInviteV4(communityJid, target);
         return text(`${e.check} Revoked v4 invite for ${target}`);
       }
 

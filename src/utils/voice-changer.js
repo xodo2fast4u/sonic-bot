@@ -122,19 +122,19 @@ export const createVoiceWaveform = async (audio) => {
   };
 };
 
-/** @param {any} msg @returns {any|null} */
+/** @param {import('baileys').WAMessage} msg @returns {import('baileys').WAMessage|null} */
 export const getAudioSource = (msg) => {
   const content = extractMessageContent(msg?.message);
   if (content?.audioMessage) return msg;
 
   const quoted = content?.extendedTextMessage?.contextInfo?.quotedMessage;
   const quotedContent = extractMessageContent(quoted);
-  if (quotedContent?.audioMessage) return { key: msg?.key, message: quoted };
+  if (quotedContent?.audioMessage) return { ...msg, message: quoted };
 
   return null;
 };
 
-/** @param {any} msg @returns {Promise<Buffer>} */
+/** @param {import('baileys').WAMessage} msg @returns {Promise<Buffer>} */
 export const downloadAudio = async (msg) => {
   const source = getAudioSource(msg);
   if (!source) throw new Error('Reply to an audio message or send one with the command');

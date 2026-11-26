@@ -1,3 +1,4 @@
+import { jest } from '@jest/globals';
 import {
   getXpRequiredForNextLevel,
   generateRandomStartingStats,
@@ -327,6 +328,8 @@ describe('RPG Service', () => {
     });
 
     test('magical power breaks ties when other stats are identical', () => {
+      jest.spyOn(Math, 'random').mockReturnValue(0.5);
+
       const fighterA = {
         user_id: 'twin_a',
         level: 5,

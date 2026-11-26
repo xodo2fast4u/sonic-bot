@@ -1,6 +1,14 @@
 import { emoji as e } from '../../config/config.js';
 import { getErrorMessage } from '../../utils/error-message.js';
 
+/** @param {unknown} value @returns {value is {id:string,subject?:string}} */
+const isLinkedGroup = (value) =>
+  value !== null &&
+  typeof value === 'object' &&
+  'id' in value &&
+  typeof value.id === 'string' &&
+  (!('subject' in value) || typeof value.subject === 'string');
+
 /** @type {import('../../../types/index.js').Command} */
 export default {
   cmd: ['communitymanage'],
@@ -18,10 +26,11 @@ export default {
         const communityJid = target;
         if (!communityJid) return text(`${e.warn} Provide the community or subgroup JID.`);
         const result = await sonic.communityFetchLinkedGroups(communityJid);
-        if (!result.linkedGroups.length) return text(`${e.check} No linked groups found.`);
+        const linkedGroups = result.linkedGroups.filter(isLinkedGroup);
+        if (!linkedGroups.length) return text(`${e.check} No linked groups found.`);
         return text(
-          `${e.check} Linked groups for ${result.communityJid}:\n${result.linkedGroups
-            .map((/** @type {any} */ group) => `${group.subject || 'Unknown'} - ${group.id}`)
+          `${e.check} Linked groups for ${result.communityJid}:\n${linkedGroups
+            .map((group) => `${group.subject || 'Unknown'} - ${group.id}`)
             .join('\n')}`,
         );
       }

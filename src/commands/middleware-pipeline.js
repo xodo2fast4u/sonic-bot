@@ -18,7 +18,7 @@ export class MiddlewareContext {
    * @param {string[]} args
    * @param {import('../../types/index.js').Command} command
    * @param {string} user
-   * @param {any} message
+   * @param {import('../../types/index.js').WhatsAppMessage} message
    */
   constructor(helpers, args, command, user, message) {
     this.helpers = helpers;
@@ -125,7 +125,7 @@ export class MiddlewarePipeline {
             const pushName = context.message?.pushName || '';
             const xpResult = awardCommandXp(context.user, randomXp, pushName);
 
-            if (xpResult?.leveledUp && xpResult?.shouldNotify) {
+            if (xpResult?.leveledUp && xpResult?.shouldNotify && xpResult.character) {
               const char = xpResult.character;
               const userDigits = jid.fromUser(context.user);
               const levelUpMsg = `
@@ -457,8 +457,8 @@ export class MiddlewarePipeline {
 
   /**
    * @param {string} user
-   * @param {any} message
-   * @param {any} [sonic]
+   * @param {import('../../types/index.js').WhatsAppMessage} message
+   * @param {import('baileys').WASocket} [sonic]
    */
   async checkAdminPermissions(user, message, sonic) {
     if (this.utils.isOwner(user, sonic, message)) {
@@ -473,9 +473,9 @@ export class MiddlewarePipeline {
     const sender = resolveSender(message);
     const metadata = await sonic.groupMetadata(groupJid);
     const adminIds = metadata.participants
-      .filter((/** @type {any} */ p) => p.admin)
-      .map((/** @type {any} */ p) => p.id)
-      .filter((/** @type {any} */ id) => typeof id === 'string');
+      .filter((participant) => participant.admin)
+      .map((participant) => participant.id)
+      .filter((id) => typeof id === 'string');
 
     return adminIds.some(
       (/** @type {string} */ id) =>

@@ -1,10 +1,11 @@
 import { container } from '../core/container.js';
 import { CooldownError } from '../core/errors.js';
+import { getErrorMessage } from './error-message.js';
 
 class CooldownEntry {
-  /** @param {any} userId @param {string} command @param {number} duration */
+  /** @param {string} userId @param {string} command @param {number} duration */
   constructor(userId, command, duration) {
-    /** @type {any} */
+    /** @type {string} */
     this.userId = userId;
     /** @type {string} */
     this.command = command;
@@ -65,7 +66,7 @@ export class EnhancedCooldownManager {
     this.logger.info('Enhanced cooldown manager initialized');
   }
 
-  /** @param {any} userId @param {string} command @param {number} duration */
+  /** @param {string} userId @param {string} command @param {number} duration */
   checkCommandCooldown(userId, command, duration) {
     if (!this.initialized) {
       throw new Error('Cooldown manager not initialized');
@@ -105,7 +106,7 @@ export class EnhancedCooldownManager {
     };
   }
 
-  /** @param {any} userId */
+  /** @param {string} userId */
   checkGlobalCooldown(userId) {
     const existing = this.globalCooldowns.get(userId);
 
@@ -142,7 +143,7 @@ export class EnhancedCooldownManager {
     };
   }
 
-  /** @param {any} userId @param {string} command @param {CooldownEntry} entry */
+  /** @param {string} userId @param {string} command @param {CooldownEntry} entry */
   getCooldownAction(userId, command, entry) {
     const warnThreshold = this.configManager.constant('COOLDOWN_WARN_THRESHOLD');
     const ignoreThreshold = this.configManager.constant('COOLDOWN_IGNORE_THRESHOLD');
@@ -166,7 +167,7 @@ export class EnhancedCooldownManager {
     return action;
   }
 
-  /** @param {any} userId @param {string} command @param {number} duration */
+  /** @param {string} userId @param {string} command @param {number} duration */
   setCooldown(userId, command, duration) {
     const userCooldowns = this.getUserCooldowns(userId);
     const entry = new CooldownEntry(userId, command, duration);
@@ -174,7 +175,7 @@ export class EnhancedCooldownManager {
     this.saveToCache(userId);
   }
 
-  /** @param {any} userId @param {string} command */
+  /** @param {string} userId @param {string} command */
   removeCooldown(userId, command) {
     const userCooldowns = this.cooldowns.get(userId);
     if (userCooldowns) {
@@ -183,7 +184,7 @@ export class EnhancedCooldownManager {
     }
   }
 
-  /** @param {any} userId */
+  /** @param {string} userId */
   clearUserCooldowns(userId) {
     this.cooldowns.delete(userId);
     this.globalCooldowns.delete(userId);
@@ -191,7 +192,7 @@ export class EnhancedCooldownManager {
     this.cache.delete(`global_cooldowns:${userId}`);
   }
 
-  /** @param {any} userId @returns {Map<string, CooldownEntry>} */
+  /** @param {string} userId @returns {Map<string, CooldownEntry>} */
   getUserCooldowns(userId) {
     if (!this.cooldowns.has(userId)) {
       this.cooldowns.set(userId, new Map());
@@ -216,7 +217,7 @@ export class EnhancedCooldownManager {
     }
   }
 
-  /** @param {any} userId */
+  /** @param {string} userId */
   getUserStats(userId) {
     const userCooldowns = this.cooldowns.get(userId);
     const globalCooldown = this.globalCooldowns.get(userId);
@@ -305,12 +306,12 @@ export class EnhancedCooldownManager {
     return cleaned;
   }
 
-  /** @param {any} userId */
+  /** @param {string} userId */
   async saveToCache(userId) {
     const userCooldowns = this.cooldowns.get(userId);
     if (!userCooldowns) return;
 
-    /** @type {Record<string, any>} */
+    /** @type {Record<string, unknown>} */
     const data = {};
     for (const [command, entry] of userCooldowns) {
       data[command] = {
@@ -327,7 +328,7 @@ export class EnhancedCooldownManager {
     await this.cache.set(`cooldowns:${userId}`, data, 3600000); // 1 hour
   }
 
-  /** @param {any} userId */
+  /** @param {string} userId */
   async saveGlobalToCache(userId) {
     const entry = this.globalCooldowns.get(userId);
     if (!entry) return;
@@ -349,7 +350,7 @@ export class EnhancedCooldownManager {
     this.logger.debug('Cooldown cache loading implemented (lazy loading)');
   }
 
-  /** @param {any} userId */
+  /** @param {string} userId */
   async loadUserFromCache(userId) {
     try {
       const data = await this.cache.get(`cooldowns:${userId}`);
@@ -381,8 +382,11 @@ export class EnhancedCooldownManager {
           this.globalCooldowns.set(userId, entry);
         }
       }
-    } catch (/** @type {any} */ error) {
-      this.logger.warn('Failed to load cooldowns from cache', { userId, error: error.message });
+    } catch (/** @type {unknown} */ error) {
+      this.logger.warn('Failed to load cooldowns from cache', {
+        userId,
+        error: getErrorMessage(error),
+      });
     }
   }
 

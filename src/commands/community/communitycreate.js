@@ -33,7 +33,7 @@ export default {
 
         const metadata = await sonic.communityCreateGroup(subject, participants, communityJid);
         return text(
-          `${e.check} Community group created!\nName: ${metadata.subject || 'Unknown'}\nID: ${metadata.id}`,
+          `${e.check} Community group created!\nName: ${metadata?.subject || 'Unknown'}\nID: ${metadata?.id || 'Unknown'}`,
         );
       }
 
@@ -46,7 +46,7 @@ export default {
 
       const metadata = await sonic.communityCreate(subject, description || '');
       await text(
-        `${e.check} Community created!\nName: ${metadata.subject || 'Unknown'}\nID: ${metadata.id}`,
+        `${e.check} Community created!\nName: ${metadata?.subject || 'Unknown'}\nID: ${metadata?.id || 'Unknown'}`,
       );
     } catch (err) {
       await text(`${e.cross} Failed to create community. ${getErrorMessage(err) || ''}`);

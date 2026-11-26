@@ -5,6 +5,30 @@ import {
 } from '../core/errors.js';
 import { container } from '../core/container.js';
 
+/**
+ * @typedef {Record<string, unknown> & {
+ *   id: string, balance: number, bank: number, totalEarned: number,
+ *   createdAt: number, totalWealth: number, inventory?: unknown[]
+ * }} UserProfile
+ * @typedef {{correlationId?: string}} ServiceOptions
+ * @typedef {{balance?: number, bank?: number, [key: string]: unknown}} UserProfileUpdates
+ * @typedef {{userId: string, balance?: number, bank?: number, error?: string}} UserBatchUpdate
+ */
+
+/** @param {unknown} value @returns {value is UserProfile} */
+const isUserProfile = (value) => {
+  if (typeof value !== 'object' || value === null) return false;
+  const record = /** @type {Record<string, unknown>} */ (value);
+  return (
+    typeof record['id'] === 'string' &&
+    typeof record['balance'] === 'number' &&
+    typeof record['bank'] === 'number' &&
+    typeof record['totalEarned'] === 'number' &&
+    typeof record['createdAt'] === 'number' &&
+    typeof record['totalWealth'] === 'number'
+  );
+};
+
 export class UserService {
   constructor() {
     this.userRepository = null;
@@ -24,14 +48,21 @@ export class UserService {
     this.eventBus = container.resolve('eventBus');
   }
 
-  /** @param {any} userId @param {boolean} [includeInventory] @returns {Promise<any>} */
+  /** @param {string} userId @param {boolean} [includeInventory] @returns {Promise<UserProfile>} */
   async getUserProfile(userId, includeInventory = false) {
     const cacheKey = `user:profile:${userId}`;
 
-    let profile = await this.cache.get(cacheKey);
+    const cachedProfile = await this.cache.get(cacheKey);
+    let profile;
 
-    if (!profile) {
-      profile = await this.userRepository.getOrCreate(userId);
+    if (isUserProfile(cachedProfile)) {
+      profile = cachedProfile;
+    } else {
+      const fetchedProfile = await this.userRepository.getOrCreate(userId);
+      if (!isUserProfile(fetchedProfile)) {
+        throw new TypeError(`Invalid user profile returned for ${userId}`);
+      }
+      profile = fetchedProfile;
 
       if (includeInventory) {
         profile.inventory = await this.inventoryRepository.getUserInventory(userId);
@@ -43,7 +74,7 @@ export class UserService {
     return profile;
   }
 
-  /** @param {any} userId @param {any} updates @returns {Promise<any>} */
+  /** @param {string} userId @param {UserProfileUpdates} updates */
   async updateUserProfile(userId, updates) {
     const { balance, bank, ...otherUpdates } = updates;
 
@@ -63,7 +94,7 @@ export class UserService {
     }
 
     if (bank !== undefined) {
-      const current = await this.userRepository.getOrCreate(userId);
+      const current = await this.getUserProfile(userId);
       const diff = bank - current.bank;
 
       if (diff > 0) {
@@ -92,7 +123,7 @@ export class UserService {
     return await this.getUserProfile(userId);
   }
 
-  /** @param {any} fromId @param {any} toId @param {number} amount @param {any} [options] @returns {Promise<any>} */
+  /** @param {string} fromId @param {string} toId @param {number} amount @param {ServiceOptions} [options] */
   async transferCoins(fromId, toId, amount, options = {}) {
     if (!fromId || !toId) {
       throw new ValidationError('transfer', null, 'fromId and toId are required');
@@ -159,7 +190,7 @@ export class UserService {
     return result;
   }
 
-  /** @param {any} userId @param {number} amount @param {string} [source] @param {any} [options] @returns {Promise<any>} */
+  /** @param {string} userId @param {number} amount @param {string} [source] @param {ServiceOptions} [options] */
   async addCoins(userId, amount, source = 'manual', options = {}) {
     if (amount <= 0) {
       throw new ValidationError('amount', amount, 'must be positive');
@@ -188,7 +219,7 @@ export class UserService {
     return newBalance;
   }
 
-  /** @param {any} userId @param {number} amount @param {string} [reason] @param {any} [options] @returns {Promise<any>} */
+  /** @param {string} userId @param {number} amount @param {string} [reason] @param {ServiceOptions} [options] */
   async removeCoins(userId, amount, reason = 'spend', options = {}) {
     if (amount <= 0) {
       throw new ValidationError('amount', amount, 'must be positive');
@@ -217,7 +248,7 @@ export class UserService {
     return newBalance;
   }
 
-  /** @param {any} userId @param {number} amount @param {any} [options] @returns {Promise<any>} */
+  /** @param {string} userId @param {number} amount @param {ServiceOptions} [options] */
   async depositToBank(userId, amount, options = {}) {
     if (amount <= 0) {
       throw new ValidationError('amount', amount, 'must be positive');
@@ -248,7 +279,7 @@ export class UserService {
     return result;
   }
 
-  /** @param {any} userId @param {number} amount @param {any} [options] @returns {Promise<any>} */
+  /** @param {string} userId @param {number} amount @param {ServiceOptions} [options] */
   async withdrawFromBank(userId, amount, options = {}) {
     if (amount <= 0) {
       throw new ValidationError('amount', amount, 'must be positive');
@@ -279,7 +310,7 @@ export class UserService {
     return result;
   }
 
-  /** @param {any} userId @param {any} [options] @returns {Promise<any>} */
+  /** @param {string} userId @param {{includeTransactions?: boolean, transactionLimit?: number}} [options] */
   async getUserStats(userId, options = {}) {
     const cacheKey = `user:stats:${userId}`;
     const { includeTransactions = false, transactionLimit = 10 } = options;
@@ -308,7 +339,7 @@ export class UserService {
     return stats;
   }
 
-  /** @param {any} userId @returns {Promise<any>} */
+  /** @param {string} userId */
   async getUserRank(userId) {
     const cacheKey = `user:rank:${userId}`;
 
@@ -316,7 +347,9 @@ export class UserService {
 
     if (!rank) {
       const leaderboard = await this.userRepository.getLeaderboard(100);
-      const userIndex = leaderboard.findIndex((/** @type {any} */ user) => user.id === userId);
+      const userIndex = leaderboard.findIndex(
+        (/** @type {UserProfile} */ user) => user.id === userId,
+      );
 
       rank = userIndex >= 0 ? userIndex + 1 : null;
 
@@ -326,13 +359,13 @@ export class UserService {
     return rank;
   }
 
-  /** @param {any} userId @returns {Promise<any>} */
+  /** @param {string} userId */
   async getUserLastActive(userId) {
     const session = await this.sessionManager.getSession(userId, false);
     return session ? session.lastAccessed : null;
   }
 
-  /** @param {string} query @param {any} [options] @returns {Promise<any>} */
+  /** @param {string} query @param {{limit?: number, offset?: number, includeInactive?: boolean}} [options] */
   async searchUsers(query, options = {}) {
     const { limit = 20, offset = 0, includeInactive = false } = options;
 
@@ -346,7 +379,7 @@ export class UserService {
     if (!includeInactive) {
       const maxInactiveTime = 7 * 24 * 60 * 60 * 1000;
       const userActivity = await Promise.all(
-        users.map(async (/** @type {any} */ user) => {
+        users.map(async (/** @type {UserProfile} */ user) => {
           const lastActive = await this.getUserLastActive(user.id);
           return {
             user,
@@ -366,7 +399,7 @@ export class UserService {
     };
   }
 
-  /** @param {any} [options] @returns {Promise<any>} */
+  /** @param {{includeDetails?: boolean}} [options] */
   async getEconomyOverview(options = {}) {
     const cacheKey = 'economy:overview';
     const { includeDetails = false } = options;
@@ -418,7 +451,7 @@ export class UserService {
     return activeUsers.length;
   }
 
-  /** @param {any[]} updates @param {any} [options] @returns {Promise<any[]>} */
+  /** @param {UserBatchUpdate[]} updates @param {{validateAll?: boolean, stopOnError?: boolean, correlationId?: string}} [options] */
   async batchUpdateUsers(updates, options = {}) {
     const { validateAll = true, stopOnError = false } = options;
 
@@ -455,15 +488,15 @@ export class UserService {
 
     this.logger.info('Batch user update completed', {
       total: updates.length,
-      successful: results.filter((/** @type {any} */ r) => r.success).length,
-      failed: results.filter((/** @type {any} */ r) => !r.success).length,
+      successful: results.filter((/** @type {{success: boolean}} */ r) => r.success).length,
+      failed: results.filter((/** @type {{success: boolean}} */ r) => !r.success).length,
       correlationId: options.correlationId,
     });
 
     return results;
   }
 
-  /** @param {any} userId @param {number} [days] @returns {Promise<any>} */
+  /** @param {string} userId @param {number} [days] */
   async getUserActivityReport(userId, days = 7) {
     const endTime = Date.now();
     const startTime = endTime - days * 24 * 60 * 60 * 1000;
@@ -474,7 +507,8 @@ export class UserService {
     ]);
 
     const recentTransactions = transactions.filter(
-      (/** @type {any} */ t) => t.timestamp >= startTime && t.timestamp <= endTime,
+      (/** @type {import('../../types/index.js').Transaction} */ t) =>
+        t.timestamp >= startTime && t.timestamp <= endTime,
     );
 
     const session = await this.sessionManager.getSession(userId, false);
@@ -486,8 +520,12 @@ export class UserService {
       profile,
       transactions: {
         total: recentTransactions.length,
-        sent: recentTransactions.filter((/** @type {any} */ t) => t.fromId === userId).length,
-        received: recentTransactions.filter((/** @type {any} */ t) => t.toId === userId).length,
+        sent: recentTransactions.filter(
+          (/** @type {import('../../types/index.js').Transaction} */ t) => t.fromId === userId,
+        ).length,
+        received: recentTransactions.filter(
+          (/** @type {import('../../types/index.js').Transaction} */ t) => t.toId === userId,
+        ).length,
         list: recentTransactions.slice(0, 10),
       },
       activity: {

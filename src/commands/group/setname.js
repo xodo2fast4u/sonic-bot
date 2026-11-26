@@ -8,11 +8,13 @@ export default {
   desc: 'Change group name',
 
   run: async ({ text, sonic, msg }, args) => {
+    const groupJid = msg.key.remoteJid;
+    if (!groupJid) return text(`${e.warn} Run this command in a group.`);
     if (!(await checkPerms(sonic, msg, { admin: true, botAdmin: true }))) return;
     if (!args.length) return text(`${e.warn} Provide a name!`);
 
     try {
-      await sonic.groupUpdateSubject(msg.key.remoteJid, args.join(' '));
+      await sonic.groupUpdateSubject(groupJid, args.join(' '));
       await text(`${e.check} Name updated!`);
     } catch (err) {
       logger.error('[group:setname]', err);

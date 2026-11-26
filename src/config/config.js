@@ -46,7 +46,7 @@ export const config = Object.freeze({
   prefix: loadEnvValue('SONIC_PREFIX') || '!',
   ownerNumber: loadEnvValue('OWNER_NUMBER') || '',
   botName: 'Sonic',
-  version: '4.0.0',
+  version: '4.5.0',
   authDir: 'sonic_session.db',
 });
 

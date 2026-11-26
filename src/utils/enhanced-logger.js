@@ -6,6 +6,15 @@ import { createPinoLoggerWithStreams } from './logger.js';
  * @typedef {{count:number,totalTime:number,errors:number}} Metric
  * @typedef {{commands:Map<string,Metric>,database:Map<string,Metric>,network:Map<string,Metric>,errors:Map<string,number>}} MetricsMap
  * @typedef {{message?:string,status?:number}} ErrorLike
+ * @typedef {{logLevel?:string,environment?:string,level?:string,prettyPrint?:boolean,[key:string]:unknown}} EnhancedLoggerConfig
+ * @typedef {'fatal'|'error'|'warn'|'info'|'debug'|'trace'} LogLevel
+ * @typedef {{correlationId?:string}} LogContext
+ * @typedef {Record<string, unknown> & {
+ *   correlationId?:string,
+ *   error?:ErrorLike|string,
+ *   errorType?:string,
+ *   statusCode?:number
+ * }} LogData
  */
 
 class PerformanceMetrics {
@@ -116,7 +125,7 @@ class PerformanceMetrics {
 }
 
 export class EnhancedLogger {
-  /** @param {any} [config] */
+  /** @param {EnhancedLoggerConfig} [config] */
   constructor(config = {}) {
     this.config = {
       level: config.logLevel || 'info',
@@ -126,17 +135,19 @@ export class EnhancedLogger {
 
     this.metrics = new PerformanceMetrics();
     this.pino = this.createPinoLogger();
+    /** @type {Map<string, Record<string, unknown>>} */
     this.contextStore = new Map();
+    /** @type {AsyncLocalStorage<LogContext>} */
     this.asyncLocalStorage = new AsyncLocalStorage();
   }
 
   /** @returns {import('pino').Logger} */
   createPinoLogger() {
-    /** @type {any} */
+    /** @type {import('pino').LoggerOptions} */
     const pinoConfig = {
       level: this.config.level,
       formatters: {
-        log: (/** @type {any} */ object) => {
+        log: (object) => {
           const { correlationId, ...rest } = object;
           return {
             ...rest,
@@ -151,14 +162,13 @@ export class EnhancedLogger {
     return createPinoLoggerWithStreams(pinoConfig);
   }
 
-  /** @param {string} level @param {string} message @param {object} [data] @param {string|null} [correlationId] */
+  /** @param {LogLevel} level @param {string} message @param {object} [data] @param {string|null} [correlationId] */
   log(level, message, data = {}, correlationId = null) {
-    const logData = /** @type {any} */ ({
+    const logData = /** @type {LogData} */ ({
       ...data,
       correlationId: correlationId || this.getCurrentCorrelationId(),
     });
 
-    // @ts-ignore dynamic level call
     this.pino[level](logData, message);
   }
 
@@ -167,11 +177,13 @@ export class EnhancedLogger {
     this.log('fatal', message, data, correlationId);
   }
 
-  /** @param {string} message @param {{error?:ErrorLike}} [data] @param {string|null} [correlationId] */
+  /** @param {string} message @param {Record<string, unknown> & {error?:ErrorLike|string}} [data] @param {string|null} [correlationId] */
   error(message, data = {}, correlationId = null) {
     this.log('error', message, data, correlationId);
-    const err = /** @type {any} */ (data.error);
-    if (err && err.constructor) {
+    const err = data['error'];
+    if (typeof err === 'string') {
+      this.metrics.recordError('Error');
+    } else if (err) {
       this.metrics.recordError(err.constructor.name);
     }
   }
@@ -217,9 +229,9 @@ export class EnhancedLogger {
     }
   }
 
-  /** @param {string} command @param {any} user @param {any[]} args @param {number} duration @param {boolean} success @param {ErrorLike|null} [error] */
+  /** @param {string} command @param {unknown} user @param {unknown[]} args @param {number} duration @param {boolean} success @param {ErrorLike|null} [error] */
   logCommand(command, user, args, duration, success, error = null) {
-    const logData = /** @type {any} */ ({
+    const logData = /** @type {LogData} */ ({
       command,
       user,
       argsCount: args?.length || 0,
@@ -228,14 +240,14 @@ export class EnhancedLogger {
     });
 
     if (error) {
-      logData.error = error.message;
-      logData.errorType = /** @type {any} */ (error).constructor?.name || 'Error';
+      logData['error'] = error.message;
+      logData['errorType'] = error.constructor.name || 'Error';
     }
 
     if (success) {
       this.info(`Command executed: ${command}`, logData);
     } else {
-      this.error(`Command failed: ${command}`, /** @type {any} */ (logData));
+      this.error(`Command failed: ${command}`, logData);
     }
 
     this.logPerformance(`command:${command}`, duration, success);
@@ -243,7 +255,7 @@ export class EnhancedLogger {
 
   /** @param {string} operation @param {string} table @param {number} duration @param {boolean} success @param {ErrorLike|null} [error] */
   logDatabase(operation, table, duration, success, error = null) {
-    const logData = /** @type {any} */ ({
+    const logData = /** @type {LogData} */ ({
       operation,
       table,
       duration,
@@ -251,13 +263,13 @@ export class EnhancedLogger {
     });
 
     if (error) {
-      logData.error = error.message;
+      logData['error'] = error.message;
     }
 
     if (success) {
       this.debug(`Database operation: ${operation}`, logData);
     } else {
-      this.error(`Database operation failed: ${operation}`, /** @type {any} */ (logData));
+      this.error(`Database operation failed: ${operation}`, logData);
     }
 
     this.logPerformance(`db:${operation}`, duration, success);
@@ -265,7 +277,7 @@ export class EnhancedLogger {
 
   /** @param {string} operation @param {string} endpoint @param {number} duration @param {boolean} success @param {ErrorLike|null} [error] */
   logNetwork(operation, endpoint, duration, success, error = null) {
-    const logData = /** @type {any} */ ({
+    const logData = /** @type {LogData} */ ({
       operation,
       endpoint,
       duration,
@@ -273,14 +285,14 @@ export class EnhancedLogger {
     });
 
     if (error) {
-      logData.error = error.message;
-      logData.statusCode = error.status;
+      logData['error'] = error.message;
+      logData['statusCode'] = error.status;
     }
 
     if (success) {
       this.debug(`Network operation: ${operation}`, logData);
     } else {
-      this.error(`Network operation failed: ${operation}`, /** @type {any} */ (logData));
+      this.error(`Network operation failed: ${operation}`, logData);
     }
 
     this.logPerformance(`network:${operation}`, duration, success);
@@ -353,13 +365,16 @@ export class EnhancedLogger {
   }
 }
 
+/** @param {EnhancedLoggerConfig} [config] */
 export function createLogger(config = {}) {
   return new EnhancedLogger(config);
 }
 
-container.singleton('logger', (/** @type {any} */ c) => {
+container.singleton('logger', (/** @type {import('../core/container.js').Container} */ c) => {
   try {
-    const configManager = c.resolve('configManager');
+    const configManager = /** @type {{getAll:()=>EnhancedLoggerConfig}} */ (
+      c.resolve('configManager')
+    );
     return createLogger(configManager.getAll());
   } catch {
     return createLogger({ logLevel: 'info' });

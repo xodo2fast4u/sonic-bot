@@ -14,7 +14,7 @@ export const COOLDOWN = {
   RPG_BOSS: 10 * 60 * 1000,
 };
 
-/** @param {any} userId @returns {{lastCmd:number,spamAttempts:number,commands:Record<string,number>}} */
+/** @param {unknown} userId @returns {{lastCmd:number,spamAttempts:number,commands:Record<string,number>}} */
 const getUserCooldown = (userId) => {
   if (!cooldowns.has(userId)) {
     cooldowns.set(userId, {
@@ -26,7 +26,7 @@ const getUserCooldown = (userId) => {
   return cooldowns.get(userId);
 };
 
-/** @param {any} userId */
+/** @param {unknown} userId */
 export const checkGlobalCooldown = (userId) => {
   const data = getUserCooldown(userId);
   const now = Date.now();
@@ -50,7 +50,7 @@ export const checkGlobalCooldown = (userId) => {
   }
 };
 
-/** @param {any} userId @param {string} command @param {number} duration */
+/** @param {unknown} userId @param {string} command @param {number} duration */
 export const checkCommandCooldown = (userId, command, duration) => {
   const data = getUserCooldown(userId);
   const now = Date.now();
@@ -75,7 +75,7 @@ export const formatCooldown = (seconds) => {
   return `${hours}h ${mins}m`;
 };
 
-/** @param {any} userId @param {string|null} [command] */
+/** @param {unknown} userId @param {string|null} [command] */
 export const resetCooldown = (userId, command = null) => {
   const data = getUserCooldown(userId);
   if (command) {

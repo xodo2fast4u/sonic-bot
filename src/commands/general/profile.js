@@ -38,7 +38,8 @@ export default {
     const user = getUser(target);
 
     if (!char) {
-      return send.text(sonic, msg, `${e.cross} Could not load profile.`);
+      await send.text(sonic, msg, `${e.cross} Could not load profile.`);
+      return;
     }
 
     const weapon = getBattleItem(char.equipped_item);

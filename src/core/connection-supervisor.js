@@ -1,5 +1,13 @@
 import { DisconnectReason } from 'baileys';
 
+/**
+ * @typedef {{
+ *   warn: (message: string, data?: Record<string, unknown>) => void,
+ *   info: (message: string) => void,
+ *   error: (message: string, data?: Record<string, unknown>) => void
+ * }} SupervisorLogger
+ */
+
 export const CONNECTION_RETRY_POLICY = Object.freeze({
   maxAttempts: 10,
   baseDelayMs: 1000,
@@ -38,7 +46,7 @@ export class ConnectionSupervisor {
    * @param {{
    *   connect: () => Promise<unknown>|unknown,
    *   onStop: (reason: unknown) => Promise<unknown>|unknown,
-   *   logger: any,
+   *   logger: SupervisorLogger,
    *   maxAttempts?: number,
    *   stableDurationMs?: number,
    *   random?: () => number,
@@ -134,11 +142,11 @@ export class ConnectionSupervisor {
     this.stopped = true;
     this.clearTimer('retryTimer');
     this.clearTimer('stabilityTimer');
-    this.logger.fatal(message, {
+    this.logger.error(message, {
       error: reason instanceof Error ? reason.message : String(reason ?? ''),
     });
     void Promise.resolve(this.onStop(reason)).catch((error) => {
-      this.logger.fatal('Failed to stop the connection cleanly', {
+      this.logger.error('Failed to stop the connection cleanly', {
         error: error instanceof Error ? error.message : String(error),
       });
     });

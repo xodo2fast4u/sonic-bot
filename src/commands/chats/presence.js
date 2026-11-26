@@ -21,7 +21,7 @@ export default {
 
       if (sub === 'update') {
         const value = args[1]?.toLowerCase();
-        if (!value || !['available', 'unavailable'].includes(value))
+        if (value !== 'available' && value !== 'unavailable')
           return text(`${e.warn} Use: presence update <available|unavailable>`);
         await sonic.sendPresenceUpdate(value);
         return text(`${e.check} Presence updated to ${value}.`);

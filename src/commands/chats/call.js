@@ -8,8 +8,7 @@ export default {
 
   run: async ({ text, sonic }, args) => {
     const type = args[0]?.toLowerCase();
-    if (!type || !['audio', 'video'].includes(type))
-      return text(`${e.warn} Use: call <audio|video>`);
+    if (type !== 'audio' && type !== 'video') return text(`${e.warn} Use: call <audio|video>`);
 
     try {
       const token = await sonic.createCallLink(type);

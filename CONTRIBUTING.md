@@ -29,7 +29,7 @@ project.
 
 We use automated tools to maintain consistent code:
 
-- **Prettier**: The repository defines `npm run format` and `npm run format:check`; both require Prettier to be available as a global install on your machine `npm i -g prettier`. Prettier is not currently declared in `package.json`.
+- **Prettier**: Installed as a development dependency. Use `npm run format` to format files and `npm run format:check` to verify formatting.
 - **ESLint**: Run with `npm run lint`. The configuration treats several safety rules as errors and several style or code-quality rules as warnings; unused-variable checking is disabled.
 - **TypeScript**: Performs static type checking with `npm run typecheck`
 
@@ -90,9 +90,9 @@ src/
 ├── monitoring/     # Health checks and metrics
 ├── security/       # Audit logging
 ├── validation/     # Input validation
-└── data/           # Data files
+└── assets/         # Bundled media assets
 
-types/             # TypeScript definitions (root level)
+types/             # Shared TypeScript declarations
 ```
 
 ### File Naming
@@ -257,8 +257,13 @@ npm test
 
 `npm test` runs the full Jest suite without collecting coverage and exits after
 the test process completes. `npm run test:coverage` collects coverage and enforces
-the thresholds configured in Jest: 80% globally, 90% for `src/core/` and 85%
-for `src/database/`.
+the thresholds configured in Jest: 15% branches, 25% functions, 20% lines and
+20% statements globally; 25% for each metric in `src/core/`; and 30% for each
+metric in `src/database/`.
+
+Jest 29 is pinned for portable module resolution on Windows and Linux. Sticker
+conversion tests that require `ffmpeg` are skipped when it is not available on
+`PATH`.
 
 ```bash
 npm run lint
@@ -277,7 +282,7 @@ allows some warnings.
 
 ### Coverage Requirements
 
-- Keep the configured thresholds passing: 80% globally, 90% for `src/core/` and 85% for `src/database/`.
+- Keep the configured thresholds passing: 15% branches, 25% functions, 20% lines and 20% statements globally; 25% for each metric in `src/core/`; and 30% for each metric in `src/database/`.
 - Add or update tests for changed behavior, especially public command, service and database behavior.
 
 ## Git Workflow
@@ -460,7 +465,7 @@ async function fetchUserData(userId) {
 5. Make your changes
 6. Run tests: `npm test`
 7. Run lint: `npm run lint`
-8. Check formatting: `npm run format:check` (requires Prettier; see Tools and Configuration)
+8. Check formatting: `npm run format:check`
 9. Type-check: `npm run typecheck`
 10. Commit changes with a clear message explaining the intent
 11. Push to your fork: `git push origin feature/your-feature`
@@ -477,7 +482,7 @@ async function fetchUserData(userId) {
 ### Development Tools
 
 - **ESLint**: Code linting; some rules are errors and others are warnings
-- **Prettier**: Used by the format scripts but not currently declared in `package.json`; it must be made available in the local environment
+- **Prettier**: Formatting tool installed with the project's development dependencies
 - **Jest**: Testing framework (runs on ESM with `node --experimental-vm-modules`)
 - **TypeScript**: Type checking via `tsc --noEmit -p jsconfig.json`
 
@@ -489,7 +494,7 @@ npm test            # Run tests
 npm run test:coverage # Run tests with coverage thresholds
 npm run lint        # Lint the project
 npm run format      # Format all files with Prettier
-npm run format:check # Check formatting without making changes (requires Prettier)
+npm run format:check # Check formatting without making changes
 npm run typecheck   # Run TypeScript type checking
 ```
 
@@ -513,3 +518,11 @@ aspect, please:
 Remember: These guidelines are meant to improve code quality and
 maintainability. Use your judgment and suggest improvements to these standards
 as needed.
+
+## TypeScript and JavaScript types
+
+Do not introduce explicit `any` types in TypeScript or JSDoc. Prefer a concrete
+domain type when the shape is known. When a value is genuinely untrusted or
+dynamic, use `unknown` and validate or narrow it before accessing its members.
+Avoid replacing `any` with `unknown` without updating the surrounding code to
+perform the required checks.

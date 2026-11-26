@@ -1,4 +1,5 @@
 import { jest } from '@jest/globals';
+import { fileURLToPath } from 'node:url';
 import { state } from '../../src/core/state.js';
 
 process.env.OWNER_NUMBER = '1234567890';
@@ -12,7 +13,10 @@ const mockedConfig = {
   },
 };
 
-jest.unstable_mockModule('../../src/config/config.js', () => mockedConfig);
+jest.unstable_mockModule(
+  fileURLToPath(new URL('../../src/config/config.js', import.meta.url)),
+  () => mockedConfig,
+);
 
 const { jid, getText, getTarget, isOwner, resolveSender, format } =
   await import('../../src/utils/utils.js');

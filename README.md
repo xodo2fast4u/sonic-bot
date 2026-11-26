@@ -227,12 +227,12 @@ npm start
 
 Sonic reads configuration from `.env` and a built-in config module.
 
-| Variable       | Description                               | Default                                      |
-| -------------- | ----------------------------------------- | -------------------------------------------- |
-| `SONIC_PREFIX` | Command prefix for bot commands           | `!`                                          |
-| `OWNER_NUMBER` | Owner number used for owner-only features | (empty, auto-filled upon successful pairing) |
-| `FFMPEG_PATH`  | Path or command used to run FFmpeg        | `ffmpeg`                                     |
-| `NODE_ENV`     | Runtime environment                       | `production`                                 |
+| Variable         | Description                               | Default                                      |
+| ---------------- | ----------------------------------------- | -------------------------------------------- |
+| `SONIC_PREFIX`   | Command prefix for bot commands           | `!`                                          |
+| `OWNER_NUMBER`   | Owner number used for owner-only features | (empty, auto-filled upon successful pairing) |
+| `FFMPEG_PATH`    | Path or command used to run FFmpeg        | `ffmpeg`                                     |                   |
+| `NODE_ENV`       | Runtime environment                       | `production`                                 |
 
 `NODE_ENV` accepts `development`, `production` or `test`:
 
@@ -302,7 +302,7 @@ Owners always bypass mode restrictions so they can manage the bot. Restricted us
 Run the full test suite and lint checks locally:
 
 ```bash
-npm test
+npm run test
 ```
 
 ```bash
@@ -522,17 +522,17 @@ Quick start:
 4. Make your changes and test:
 
    ```bash
-   npm test
+   npm run test
    ```
 
-5. Format and type-check:
+5. Format and typecheck:
 
    ```bash
    npm run format
    ```
 
    ```bash
-   npm run type-check
+   npm run typecheck
    ```
 
 6. Submit a pull request

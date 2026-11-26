@@ -2,16 +2,23 @@ import { EventEmitter } from 'events';
 import { container } from '../core/container.js';
 import { DatabaseError, ConnectionError } from '../core/errors.js';
 import { openDatabase } from './open-database.js';
+import { getErrorMessage } from '../utils/error-message.js';
 
-/** @param {string} dbPath @param {any} [options] */
+/**
+ * @typedef {import('../../types/sqlite-database.js').SqliteDatabase} SqliteDatabase
+ * @typedef {import('../../types/sqlite-database.js').SqliteValue} SqliteValue
+ * @typedef {{info: (message: unknown, ...args: unknown[]) => void, debug: (message: unknown, ...args: unknown[]) => void}} PoolLogger
+ */
+
+/** @param {string} dbPath @param {Record<string, unknown>} [options] */
 class Connection {
-  /** @param {string} dbPath @param {any} [options] */
+  /** @param {string} dbPath @param {Record<string, unknown>} [options] */
   constructor(dbPath, options = {}) {
-    /** @type {any|null} */
+    /** @type {SqliteDatabase|null} */
     this.db = null;
     /** @type {string} */
     this.dbPath = dbPath;
-    /** @type {any} */
+    /** @type {unknown} */
     this.options = options;
     this.inUse = false;
     this.createdAt = Date.now();
@@ -19,7 +26,7 @@ class Connection {
     this.queryCount = 0;
   }
 
-  /** @returns {Promise<any>} */
+  /** @returns {Promise<SqliteDatabase>} */
   async connect() {
     if (this.db) return this.db;
 
@@ -34,8 +41,7 @@ class Connection {
 
       return this.db;
     } catch (error) {
-      const err = /** @type {any} */ (error);
-      throw new ConnectionError(`Failed to connect to database: ${err?.message || String(err)}`, {
+      throw new ConnectionError(`Failed to connect to database: ${getErrorMessage(error)}`, {
         dbPath: this.dbPath,
       });
     }
@@ -48,23 +54,20 @@ class Connection {
     }
   }
 
-  /** @param {string} query @param {any[]} [params] @returns {Promise<any>} */
+  /** @param {string} query @param {SqliteValue[]} [params] @returns {Promise<{changes: number, lastInsertRowid: number|bigint}>} */
   async execute(query, params = []) {
-    if (!this.db) {
-      await this.connect();
-    }
+    const db = this.db || (await this.connect());
 
     this.inUse = true;
     this.lastUsed = Date.now();
     this.queryCount++;
 
     try {
-      const stmt = this.db.prepare(query);
+      const stmt = db.prepare(query);
       const result = stmt.run(...params);
       return result;
     } catch (error) {
-      const err = /** @type {any} */ (error);
-      throw new DatabaseError(`Query execution failed: ${err?.message || String(err)}`, query, {
+      throw new DatabaseError(`Query execution failed: ${getErrorMessage(error)}`, query, {
         params,
       });
     } finally {
@@ -72,23 +75,20 @@ class Connection {
     }
   }
 
-  /** @param {string} query @param {any[]} [params] @returns {Promise<any>} */
+  /** @template T @param {string} query @param {SqliteValue[]} [params] @returns {Promise<T|undefined>} */
   async get(query, params = []) {
-    if (!this.db) {
-      await this.connect();
-    }
+    const db = this.db || (await this.connect());
 
     this.inUse = true;
     this.lastUsed = Date.now();
     this.queryCount++;
 
     try {
-      const stmt = this.db.prepare(query);
-      const result = stmt.get(...params);
+      const stmt = db.prepare(query);
+      const result = /** @type {T|undefined} */ (stmt.get(...params));
       return result;
     } catch (error) {
-      const err = /** @type {any} */ (error);
-      throw new DatabaseError(`Query execution failed: ${err?.message || String(err)}`, query, {
+      throw new DatabaseError(`Query execution failed: ${getErrorMessage(error)}`, query, {
         params,
       });
     } finally {
@@ -96,23 +96,20 @@ class Connection {
     }
   }
 
-  /** @param {string} query @param {any[]} [params] @returns {Promise<any[]>} */
+  /** @template T @param {string} query @param {SqliteValue[]} [params] @returns {Promise<T[]>} */
   async all(query, params = []) {
-    if (!this.db) {
-      await this.connect();
-    }
+    const db = this.db || (await this.connect());
 
     this.inUse = true;
     this.lastUsed = Date.now();
     this.queryCount++;
 
     try {
-      const stmt = this.db.prepare(query);
-      const result = stmt.all(...params);
+      const stmt = db.prepare(query);
+      const result = /** @type {T[]} */ (stmt.all(...params));
       return result;
     } catch (error) {
-      const err = /** @type {any} */ (error);
-      throw new DatabaseError(`Query execution failed: ${err?.message || String(err)}`, query, {
+      throw new DatabaseError(`Query execution failed: ${getErrorMessage(error)}`, query, {
         params,
       });
     } finally {
@@ -145,13 +142,13 @@ export class ConnectionPool extends EventEmitter {
       ...options,
     };
 
-    /** @type {any[]} */
+    /** @type {Connection[]} */
     this.connections = [];
-    /** @type {Array<{resolve:(connection:any)=>void,reject:(error:any)=>void}>} */
+    /** @type {Array<{resolve:(connection:Connection)=>void,reject:(error:unknown)=>void}>} */
     this.waitingQueue = [];
     this.totalConnections = 0;
     this.activeConnections = 0;
-    /** @type {any|null} */
+    /** @type {PoolLogger|null} */
     this.logger = null;
     /** @type {string} */
     this.dbPath = '';
@@ -170,7 +167,7 @@ export class ConnectionPool extends EventEmitter {
     this.startMaintenanceTimer();
 
     this.initialized = true;
-    this.logger.info('Connection pool initialized', {
+    this.getLogger().info('Connection pool initialized', {
       dbPath,
       minConnections: this.options.minConnections,
       maxConnections: this.options.maxConnections,
@@ -179,7 +176,7 @@ export class ConnectionPool extends EventEmitter {
     this.emit('initialized');
   }
 
-  /** @returns {Promise<any>} */
+  /** @returns {Promise<Connection>} */
   async createConnection() {
     if (this.totalConnections >= this.options.maxConnections) {
       throw new DatabaseError('Maximum connections reached');
@@ -191,14 +188,14 @@ export class ConnectionPool extends EventEmitter {
     this.connections.push(connection);
     this.totalConnections++;
 
-    this.logger.debug('Created new database connection', {
+    this.getLogger().debug('Created new database connection', {
       totalConnections: this.totalConnections,
     });
 
     return connection;
   }
 
-  /** @returns {Promise<any>} */
+  /** @returns {Promise<Connection>} */
   async acquire() {
     if (!this.initialized) {
       throw new DatabaseError('Connection pool not initialized');
@@ -240,7 +237,7 @@ export class ConnectionPool extends EventEmitter {
     });
   }
 
-  /** @param {any} connection @returns {Promise<void>} */
+  /** @param {Connection} connection @returns {Promise<void>} */
   async release(connection) {
     this.activeConnections--;
 
@@ -260,7 +257,7 @@ export class ConnectionPool extends EventEmitter {
     }
   }
 
-  /** @param {any} connection @returns {Promise<void>} */
+  /** @param {Connection} connection @returns {Promise<void>} */
   async removeConnection(connection) {
     const index = this.connections.indexOf(connection);
     if (index !== -1) {
@@ -268,13 +265,13 @@ export class ConnectionPool extends EventEmitter {
       this.totalConnections--;
       await connection.disconnect();
 
-      this.logger.debug('Removed database connection', {
+      this.getLogger().debug('Removed database connection', {
         totalConnections: this.totalConnections,
       });
     }
   }
 
-  /** @param {string} query @param {any[]} [params] @returns {Promise<any>} */
+  /** @param {string} query @param {SqliteValue[]} [params] @returns {Promise<{changes: number, lastInsertRowid: number|bigint}>} */
   async execute(query, params = []) {
     const connection = await this.acquire();
     try {
@@ -284,7 +281,7 @@ export class ConnectionPool extends EventEmitter {
     }
   }
 
-  /** @param {string} query @param {any[]} [params] @returns {Promise<any>} */
+  /** @template T @param {string} query @param {SqliteValue[]} [params] @returns {Promise<T|undefined>} */
   async get(query, params = []) {
     const connection = await this.acquire();
     try {
@@ -294,7 +291,7 @@ export class ConnectionPool extends EventEmitter {
     }
   }
 
-  /** @param {string} query @param {any[]} [params] @returns {Promise<any[]>} */
+  /** @template T @param {string} query @param {SqliteValue[]} [params] @returns {Promise<T[]>} */
   async all(query, params = []) {
     const connection = await this.acquire();
     try {
@@ -304,7 +301,7 @@ export class ConnectionPool extends EventEmitter {
     }
   }
 
-  /** @param {any} callback @returns {Promise<any>} */
+  /** @template T @param {() => Promise<T>} callback @returns {Promise<T>} */
   async transaction(callback) {
     const connection = await this.acquire();
     try {
@@ -343,7 +340,7 @@ export class ConnectionPool extends EventEmitter {
     }
 
     if (connectionsToRemove.length > 0) {
-      this.logger.debug('Maintenance completed', {
+      this.getLogger().debug('Maintenance completed', {
         removedConnections: connectionsToRemove.length,
         totalConnections: this.totalConnections,
       });
@@ -371,7 +368,12 @@ export class ConnectionPool extends EventEmitter {
     this.activeConnections = 0;
     this.initialized = false;
 
-    this.logger.info('Connection pool closed');
+    this.getLogger().info('Connection pool closed');
+  }
+
+  getLogger() {
+    if (!this.logger) throw new Error('Connection pool logger is not initialized');
+    return this.logger;
   }
 }
 

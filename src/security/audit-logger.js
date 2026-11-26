@@ -8,27 +8,70 @@ import { getErrorMessage } from '../utils/error-message.js';
 /**
  * @typedef {{name?:string,message?:string,stack?:string}} ErrorLike
  */
+/**
+ * @typedef {{
+ *   userId?: string,
+ *   type?: string,
+ *   severity?: string,
+ *   action?: string,
+ *   resource?: string,
+ *   success?: boolean,
+ *   duration?: number,
+ *   correlationId?: string,
+ *   ipAddress?: string,
+ *   userAgent?: string,
+ *   details?: Record<string, unknown>,
+ *   message?: {key?: {remoteJid?: string}, pushName?: string, notifyName?: string},
+ *   connection?: {remoteAddress?: string, userAgent?: string},
+ *   headers?: Record<string, string | undefined>,
+ *   socket?: {remoteAddress?: string, userAgent?: string},
+ *   request?: {ip?: string, socket?: {remoteAddress?: string}, headers?: Record<string, string | undefined>},
+ *   context?: {ip?: string, clientIP?: string, userAgent?: string, clientUserAgent?: string},
+ *   [key: string]: unknown
+ * }} AuditEventInput
+ */
+/**
+ * @typedef {{timestamp: number, iso: string, type: string, severity: string, userId?: string,
+ *   action?: string, resource?: string, success: boolean, duration?: number,
+ *   correlationId: string, sessionId: string | null, ipAddress: string | null,
+ *   userAgent: string, details: Record<string, unknown>, metadata: Record<string, unknown>}} AuditEvent
+ * @typedef {{info: (message: unknown, ...args: unknown[]) => void, debug: (message: unknown, ...args: unknown[]) => void,
+ *   error: (message: unknown, ...args: unknown[]) => void, warn: (message: unknown, ...args: unknown[]) => void}} AuditLoggerInterface
+ */
 
 export class AuditLogger {
   constructor() {
-    /** @type {any|null} */
+    /** @type {AuditLoggerInterface|null} */
     this.logger = null;
-    /** @type {any|null} */
+    /** @type {import('../config/config-manager.js').ConfigManager|null} */
     this.configManager = null;
-    /** @type {any|null} */
+    /** @type {import('../cache/session-manager.js').SessionManager|null} */
     this.sessionManager = null;
     /** @type {string|null} */
     this.auditFile = null;
-    /** @type {any[]} */
+    /** @type {AuditEvent[]} */
     this.buffer = [];
     /** @type {number} */
     this.bufferSize = 100;
     /** @type {number} */
     this.flushInterval = 5000;
-    /** @type {any|null} */
+    /** @type {ReturnType<typeof setInterval>|null} */
     this.flushTimer = null;
     /** @type {string[]} */
     this.sensitiveFields = ['password', 'token', 'key', 'secret', 'auth'];
+  }
+
+  getLogger() {
+    if (!this.logger) throw new Error('Audit logger is not initialized');
+    return this.logger;
+  }
+
+  getAuditDir() {
+    const configuredDir = this.configManager?.constant('AUDIT_LOG_DIR');
+    if (configuredDir !== undefined && typeof configuredDir !== 'string') {
+      throw new TypeError('AUDIT_LOG_DIR must be a string');
+    }
+    return configuredDir || './logs/audit';
   }
 
   async initialize() {
@@ -36,7 +79,7 @@ export class AuditLogger {
     this.configManager = container.resolve('configManager');
     this.sessionManager = container.resolve('sessionManager');
 
-    const auditDir = this.configManager.constant('AUDIT_LOG_DIR') || './logs/audit';
+    const auditDir = this.getAuditDir();
     if (!existsSync(auditDir)) {
       mkdirSync(auditDir, { recursive: true });
     }
@@ -46,16 +89,16 @@ export class AuditLogger {
 
     this.startFlushTimer();
 
-    this.logger.info('Audit logger initialized', {
+    this.getLogger().info('Audit logger initialized', {
       auditFile: this.auditFile,
       bufferSize: this.bufferSize,
       flushInterval: this.flushInterval,
     });
   }
 
-  /** @param {any} event @param {any} [options] */
+  /** @param {AuditEventInput} event @param {{metadata?: Record<string, unknown>}} [options] */
   async log(event, options = {}) {
-    const auditEvent = this.createAuditEvent(event, options);
+    const auditEvent = await this.createAuditEvent(event, options);
 
     this.buffer.push(auditEvent);
 
@@ -63,7 +106,7 @@ export class AuditLogger {
       await this.flush();
     }
 
-    this.logger.info('Audit event logged', {
+    this.getLogger().info('Audit event logged', {
       eventType: auditEvent.type,
       userId: auditEvent.userId,
       action: auditEvent.action,
@@ -72,7 +115,7 @@ export class AuditLogger {
     });
   }
 
-  /** @param {any} userId @param {boolean} success @param {string} method @param {any} [details] */
+  /** @param {string} userId @param {boolean} success @param {string} method @param {Record<string, unknown>} [details] */
   async logAuthAttempt(userId, success, method, details = {}) {
     await this.log({
       type: 'authentication',
@@ -88,7 +131,7 @@ export class AuditLogger {
     });
   }
 
-  /** @param {any} userId @param {string} permission @param {string} action @param {any} grantedBy @param {any} [details] */
+  /** @param {string} userId @param {string} permission @param {string} action @param {string} grantedBy @param {Record<string, unknown>} [details] */
   async logPermissionChange(userId, permission, action, grantedBy, details = {}) {
     await this.log({
       type: 'authorization',
@@ -103,7 +146,7 @@ export class AuditLogger {
     });
   }
 
-  /** @param {any} userId @param {string} resource @param {string} action @param {any} [details] */
+  /** @param {string} userId @param {string} resource @param {string} action @param {Record<string, unknown>} [details] */
   async logSensitiveDataAccess(userId, resource, action, details = {}) {
     await this.log({
       type: 'data_access',
@@ -117,7 +160,7 @@ export class AuditLogger {
     });
   }
 
-  /** @param {any} userId @param {string} command @param {any[]} args @param {boolean} success @param {number} duration @param {any} [details] */
+  /** @param {string} userId @param {string} command @param {unknown[]} args @param {boolean} success @param {number} duration @param {Record<string, unknown>} [details] */
   async logCommandExecution(userId, command, args, success, duration, details = {}) {
     await this.log({
       type: 'command',
@@ -133,7 +176,7 @@ export class AuditLogger {
     });
   }
 
-  /** @param {any} userId @param {string} resource @param {string} action @param {any} changes @param {any} [details] */
+  /** @param {string} userId @param {string} resource @param {string} action @param {Record<string, {oldValue?: unknown, newValue?: unknown, [key: string]: unknown}>} changes @param {Record<string, unknown>} [details] */
   async logDataModification(userId, resource, action, changes, details = {}) {
     await this.log({
       type: 'data_modification',
@@ -148,7 +191,7 @@ export class AuditLogger {
     });
   }
 
-  /** @param {string} event @param {string} [severity] @param {any} [details] */
+  /** @param {string} event @param {string} [severity] @param {Record<string, unknown>} [details] */
   async logSecurityEvent(event, severity = 'medium', details = {}) {
     await this.log({
       type: 'security',
@@ -159,7 +202,7 @@ export class AuditLogger {
     });
   }
 
-  /** @param {any} userId @param {string} action @param {string} resource @param {any} [details] */
+  /** @param {string} userId @param {string} action @param {string} resource @param {Record<string, unknown>} [details] */
   async logAdminAction(userId, action, resource, details = {}) {
     await this.log({
       type: 'admin',
@@ -171,7 +214,7 @@ export class AuditLogger {
     });
   }
 
-  /** @param {any} error @param {any} [context] */
+  /** @param {unknown} error @param {Record<string, unknown>} [context] */
   async logError(error, context = {}) {
     await this.log({
       type: 'error',
@@ -179,17 +222,16 @@ export class AuditLogger {
       action: 'system_error',
       resource: 'system',
       details: {
-        error: {
-          name: error.name,
-          message: getErrorMessage(error),
-          stack: error.stack,
-        },
+        error:
+          error instanceof Error
+            ? { name: error.name, message: error.message, stack: error.stack }
+            : { message: getErrorMessage(error) },
         ...this.sanitizeDetails(context),
       },
     });
   }
 
-  /** @param {any} userId @param {string} method @param {string} endpoint @param {number} statusCode @param {number} duration @param {any} [details] */
+  /** @param {string} userId @param {string} method @param {string} endpoint @param {number} statusCode @param {number} duration @param {Record<string, unknown>} [details] */
   async logApiAccess(userId, method, endpoint, statusCode, duration, details = {}) {
     await this.log({
       type: 'api_access',
@@ -205,7 +247,7 @@ export class AuditLogger {
     });
   }
 
-  /** @param {any} userId @param {string} configKey @param {any} oldValue @param {any} newValue @param {any} [details] */
+  /** @param {string} userId @param {string} configKey @param {unknown} oldValue @param {unknown} newValue @param {Record<string, unknown>} [details] */
   async logConfigChange(userId, configKey, oldValue, newValue, details = {}) {
     await this.log({
       type: 'configuration',
@@ -221,12 +263,13 @@ export class AuditLogger {
     });
   }
 
-  /** @param {any} event @param {any} [options] @returns {any} */
-  createAuditEvent(event, options) {
+  /** @param {AuditEventInput} event @param {{metadata?: Record<string, unknown>}} [options] @returns {Promise<AuditEvent>} */
+  async createAuditEvent(event, options) {
     const now = Date.now();
-    const session = this.sessionManager
-      ? this.sessionManager.getSession(event.userId, false)
-      : null;
+    const session =
+      this.sessionManager && event.userId
+        ? await this.sessionManager.getSession(event.userId, false)
+        : null;
 
     return {
       timestamp: now,
@@ -239,12 +282,12 @@ export class AuditLogger {
       success: event.success !== undefined ? event.success : true,
       duration: event.duration,
       correlationId: event.correlationId || this.generateCorrelationId(),
-      sessionId: session ? session.id : null,
+      sessionId: session ? session.userId : null,
       ipAddress: event.ipAddress || this.getClientIP(event),
       userAgent: event.userAgent || this.getUserAgent(event),
       details: event.details || {},
       metadata: {
-        ...options.metadata,
+        ...options?.metadata,
         hostname: hostname(),
         pid: process.pid,
         memory: process.memoryUsage(),
@@ -257,7 +300,7 @@ export class AuditLogger {
     return `audit_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
   }
 
-  /** @param {any} event @returns {string|null} */
+  /** @param {AuditEventInput} event @returns {string|null} */
   getClientIP(event) {
     const sources = [
       event?.ipAddress,
@@ -287,7 +330,7 @@ export class AuditLogger {
     return null;
   }
 
-  /** @param {any} event @returns {string} */
+  /** @param {AuditEventInput} event @returns {string} */
   getUserAgent(event) {
     const sources = [
       event?.userAgent,
@@ -312,12 +355,13 @@ export class AuditLogger {
     return 'WhatsApp Bot Client';
   }
 
-  /** @param {any} details @returns {Record<string, any>} */
+  /** @param {unknown} details @returns {Record<string, unknown>} */
   sanitizeDetails(details) {
-    /** @type {Record<string, any>} */
+    if (typeof details !== 'object' || details === null || Array.isArray(details)) return {};
+    /** @type {Record<string, unknown>} */
     const sanitized = {};
 
-    for (const [key, value] of Object.entries(details || {})) {
+    for (const [key, value] of Object.entries(details)) {
       if (typeof value === 'string' && this.isSensitiveField(key)) {
         sanitized[key] = '[REDACTED]';
       } else if (typeof value === 'object' && value !== null) {
@@ -336,12 +380,13 @@ export class AuditLogger {
     return this.sensitiveFields.some((sensitive) => lowerField.includes(sensitive));
   }
 
-  /** @param {any} obj @returns {Record<string, any>} */
+  /** @param {unknown} obj @returns {Record<string, unknown>} */
   sanitizeObject(obj) {
-    /** @type {Record<string, any>} */
+    if (typeof obj !== 'object' || obj === null || Array.isArray(obj)) return {};
+    /** @type {Record<string, unknown>} */
     const sanitized = {};
 
-    for (const [key, value] of Object.entries(obj || {})) {
+    for (const [key, value] of Object.entries(obj)) {
       if (this.isSensitiveField(key)) {
         sanitized[key] = '[REDACTED]';
       } else if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
@@ -358,9 +403,9 @@ export class AuditLogger {
     return sanitized;
   }
 
-  /** @param {any[]} args @returns {any[]} */
+  /** @param {unknown[]} args @returns {unknown[]} */
   sanitizeArgs(args) {
-    return (args || []).map((/** @type {any} */ arg) => {
+    return (args || []).map((/** @type {unknown} */ arg) => {
       if (typeof arg === 'string' && arg.length > 100) {
         return arg.substring(0, 100) + '...';
       }
@@ -368,7 +413,7 @@ export class AuditLogger {
     });
   }
 
-  /** @param {any} value */
+  /** @param {unknown} value */
   sanitizeValue(value) {
     if (typeof value === 'string') {
       return value.length > 500 ? value.substring(0, 500) + '...' : value;
@@ -376,9 +421,9 @@ export class AuditLogger {
     return value;
   }
 
-  /** @param {any} changes @returns {Record<string, any>} */
+  /** @param {Record<string, {oldValue?: unknown, newValue?: unknown, [key: string]: unknown}>} changes @returns {Record<string, unknown>} */
   sanitizeChanges(changes) {
-    /** @type {Record<string, any>} */
+    /** @type {Record<string, unknown>} */
     const sanitized = {};
 
     for (const [key, change] of Object.entries(changes || {})) {
@@ -404,11 +449,10 @@ export class AuditLogger {
       const logLines = events.map((event) => JSON.stringify(event)).join('\n');
       if (this.auditFile) appendFileSync(/** @type {string} */ (this.auditFile), logLines + '\n');
 
-      this.logger.debug(`Flushed ${events.length} audit events to ${this.auditFile}`);
+      this.getLogger().debug(`Flushed ${events.length} audit events to ${this.auditFile}`);
     } catch (error) {
-      const e = /** @type {any} */ (error);
-      this.logger.error('Failed to flush audit events', {
-        error: e?.message || String(e),
+      this.getLogger().error('Failed to flush audit events', {
+        error: getErrorMessage(error),
         eventsCount: events.length,
         auditFile: this.auditFile,
       });
@@ -418,9 +462,8 @@ export class AuditLogger {
           if (this.auditFile)
             appendFileSync(/** @type {string} */ (this.auditFile), JSON.stringify(event) + '\n');
         } catch (retryError) {
-          const re = /** @type {any} */ (retryError);
-          this.logger.error('Failed to write audit event', {
-            error: re?.message || String(re),
+          this.getLogger().error('Failed to write audit event', {
+            error: getErrorMessage(retryError),
             event,
           });
         }
@@ -435,8 +478,7 @@ export class AuditLogger {
 
     this.flushTimer = setInterval(() => {
       this.flush().catch((error) => {
-        const e = /** @type {any} */ (error);
-        this.logger.error('Audit flush timer error', { error: e?.message || String(e) });
+        this.getLogger().error('Audit flush timer error', { error: getErrorMessage(error) });
       });
     }, this.flushInterval);
   }
@@ -463,20 +505,12 @@ export class AuditLogger {
     };
   }
 
-  /** @param {{startDate?:any,endDate?:any,userId?:any,eventType?:any,severity?:any,limit?:number,offset?:number}} [filters] */
+  /** @param {{startDate?:string|number|Date,endDate?:string|number|Date,userId?:string,eventType?:string,severity?:string,limit?:number,offset?:number}} [filters] */
   async queryAuditLogs(filters = {}) {
-    const {
-      startDate,
-      endDate,
-      userId,
-      eventType,
-      severity,
-      limit = 100,
-      offset = 0,
-    } = /** @type {any} */ (filters);
+    const { startDate, endDate, userId, eventType, severity, limit = 100, offset = 0 } = filters;
 
     try {
-      const auditDir = this.configManager?.constant('AUDIT_LOG_DIR') || './logs/audit';
+      const auditDir = this.getAuditDir();
 
       if (!existsSync(auditDir)) {
         return {
@@ -493,7 +527,8 @@ export class AuditLogger {
         .filter((file) => file.startsWith('audit-') && file.endsWith('.jsonl'))
         .sort((a, b) => b.localeCompare(a));
 
-      let allEvents = [];
+      /** @type {AuditEvent[]} */
+      const allEvents = [];
 
       for (const file of auditFiles) {
         const filePath = join(auditDir, file);
@@ -507,13 +542,13 @@ export class AuditLogger {
         for (const line of lines) {
           try {
             const event = JSON.parse(line);
+            if (!isAuditEvent(event)) throw new TypeError('Invalid audit event shape');
             allEvents.push(event);
           } catch (parseError) {
-            const pe = /** @type {any} */ (parseError);
-            this.logger?.warn('Failed to parse audit log line', {
+            this.getLogger().warn('Failed to parse audit log line', {
               file,
               line: line.substring(0, 100),
-              error: pe?.message || String(pe),
+              error: getErrorMessage(parseError),
             });
           }
         }
@@ -557,9 +592,8 @@ export class AuditLogger {
         hasMore: offset + limit < total,
       };
     } catch (error) {
-      const e = /** @type {any} */ (error);
-      this.logger?.error('Failed to query audit logs', {
-        error: e?.message || String(e),
+      this.getLogger().error('Failed to query audit logs', {
+        error: getErrorMessage(error),
         filters,
       });
 
@@ -569,7 +603,7 @@ export class AuditLogger {
         limit,
         offset,
         filters,
-        error: e?.message || String(e),
+        error: getErrorMessage(error),
       };
     }
   }
@@ -601,13 +635,14 @@ export class AuditLogger {
     }
   }
 
-  /** @param {any[]} events */
+  /** @param {AuditEvent[]} events */
   convertToCSV(events) {
-    if (!events || events.length === 0) {
+    const firstEvent = events[0];
+    if (!firstEvent) {
       return '';
     }
 
-    const headers = Object.keys(events[0]).join(',');
+    const headers = Object.keys(firstEvent).join(',');
     const rows = events.map((event) =>
       Object.values(event)
         .map((value) => (typeof value === 'string' ? `"${value.replace(/"/g, '""')}"` : value))
@@ -617,8 +652,7 @@ export class AuditLogger {
     return [headers, ...rows].join('\n');
   }
 
-  /** @param {any[]} events */
-  /** @param {any[]} events */
+  /** @param {AuditEvent[]} events */
   convertToXML(events) {
     if (!events || events.length === 0) {
       return '<?xml version="1.0" encoding="UTF-8"?><events></events>';
@@ -654,13 +688,13 @@ export class AuditLogger {
       );
     }
 
-    this.logger.info('Audit log rotated', {
+    this.getLogger().info('Audit log rotated', {
       newFile: this.auditFile,
     });
   }
 
   async cleanOldLogs(retentionDays = 30) {
-    const auditDir = this.configManager?.constant('AUDIT_LOG_DIR') || './logs/audit';
+    const auditDir = this.getAuditDir();
     const fs = await import('fs/promises');
 
     try {
@@ -674,13 +708,12 @@ export class AuditLogger {
 
           if (stats.mtime.getTime() < cutoffTime) {
             await fs.unlink(filePath);
-            this.logger.info('Deleted old audit log', { file });
+            this.getLogger().info('Deleted old audit log', { file });
           }
         }
       }
     } catch (error) {
-      const e = /** @type {any} */ (error);
-      this.logger.error('Failed to clean old audit logs', { error: e?.message || String(e) });
+      this.getLogger().error('Failed to clean old audit logs', { error: getErrorMessage(error) });
     }
   }
 
@@ -688,9 +721,30 @@ export class AuditLogger {
     this.stopFlushTimer();
     await this.forceFlush();
 
-    this.logger.info('Audit logger destroyed');
+    this.getLogger().info('Audit logger destroyed');
   }
 }
+
+/** @param {unknown} value @returns {value is AuditEvent} */
+const isAuditEvent = (value) => {
+  if (typeof value !== 'object' || value === null) return false;
+  const record = /** @type {Record<string, unknown>} */ (value);
+  return (
+    typeof record['timestamp'] === 'number' &&
+    typeof record['iso'] === 'string' &&
+    typeof record['type'] === 'string' &&
+    typeof record['severity'] === 'string' &&
+    typeof record['success'] === 'boolean' &&
+    typeof record['correlationId'] === 'string' &&
+    (typeof record['sessionId'] === 'string' || record['sessionId'] === null) &&
+    (typeof record['ipAddress'] === 'string' || record['ipAddress'] === null) &&
+    typeof record['userAgent'] === 'string' &&
+    typeof record['details'] === 'object' &&
+    record['details'] !== null &&
+    typeof record['metadata'] === 'object' &&
+    record['metadata'] !== null
+  );
+};
 
 container.singleton('auditLogger', () => new AuditLogger());
 

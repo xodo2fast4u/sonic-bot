@@ -12,7 +12,7 @@ describe('ConnectionSupervisor', () => {
     const logger = {
       info: jest.fn(),
       warn: jest.fn(),
-      fatal: jest.fn(),
+      error: jest.fn(),
     };
     const supervisor = new ConnectionSupervisor({
       connect: jest.fn(),
@@ -21,7 +21,7 @@ describe('ConnectionSupervisor', () => {
       setTimeoutFn: (callback, delay) => {
         const timer = { callback, delay, unref: jest.fn() };
         scheduled.push(timer);
-        return /** @type {any} */ (timer);
+        return /** @type {unknown} */ (timer);
       },
       clearTimeoutFn: jest.fn(),
       random: () => 0.5,
@@ -60,12 +60,12 @@ describe('ConnectionSupervisor', () => {
     supervisor = new ConnectionSupervisor({
       connect: () => supervisor.handleDisconnect(undefined, new Error('offline')),
       onStop: jest.fn(),
-      logger: { info: jest.fn(), warn: jest.fn(), fatal: jest.fn() },
+      logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn() },
       maxAttempts: 2,
       setTimeoutFn: (callback, delay) => {
         const timer = { callback, delay, unref: jest.fn() };
         scheduled.push(timer);
-        return /** @type {any} */ (timer);
+        return /** @type {unknown} */ (timer);
       },
       clearTimeoutFn: jest.fn(),
       random: () => 0.5,
@@ -100,7 +100,7 @@ describe('ConnectionSupervisor', () => {
 
     expect(scheduled).toHaveLength(0);
     expect(supervisor.stopped).toBe(true);
-    expect(logger.fatal).toHaveBeenCalledWith(
+    expect(logger.error).toHaveBeenCalledWith(
       'Connection requires operator action (code 401).',
       expect.any(Object),
     );

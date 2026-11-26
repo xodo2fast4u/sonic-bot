@@ -5,21 +5,44 @@
 import { readdir } from 'fs/promises';
 import { watch } from 'fs';
 import { dirname, join } from 'path';
-import { fileURLToPath } from 'url';
+import { fileURLToPath, pathToFileURL } from 'url';
 import { container } from '../core/container.js';
 import { CommandError } from '../core/errors.js';
 import { getErrorMessage } from '../utils/error-message.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
-/** @param {any} exports */
+/**
+ * @typedef {import('../../types/index.js').Command} RegisteredCommand
+ */
+
+/**
+ * @param {unknown} value
+ * @returns {value is RegisteredCommand}
+ */
+const isCommand = (value) =>
+  value !== null &&
+  typeof value === 'object' &&
+  (() => {
+    const command = /** @type {Record<string, unknown>} */ (value);
+    return (
+      Array.isArray(command['cmd']) &&
+      command['cmd'].every((alias) => typeof alias === 'string') &&
+      typeof command['run'] === 'function'
+    );
+  })();
+
+/** @param {unknown} exports @returns {RegisteredCommand[]} */
 const getCommandList = (exports) => {
-  if (Array.isArray(exports)) return exports;
-  if (exports?.cmd && exports?.run) return [exports];
-  return Object.values(exports || {});
+  if (Array.isArray(exports)) return exports.filter(isCommand);
+  if (isCommand(exports)) return [exports];
+  if (exports !== null && typeof exports === 'object') {
+    return Object.values(exports).filter(isCommand);
+  }
+  return [];
 };
 
-/** @param {any} command */
+/** @param {RegisteredCommand} command */
 const isDebugCommand = (command) => command?.debug === true;
 
 const areDebugCommandsEnabled = () =>
@@ -39,6 +62,7 @@ class CommandMetadata {
     this.fileName = fileName;
     this.modulePath = modulePath;
     this.loaded = false;
+    /** @type {Map<string, RegisteredCommand>|null} */
     this.commands = null;
     this.loadTime = 0;
     this.accessCount = 0;
@@ -46,7 +70,7 @@ class CommandMetadata {
   }
 
   async load() {
-    if (this.loaded) {
+    if (this.loaded && this.commands) {
       this.accessCount++;
       this.lastAccessed = Date.now();
       return this.commands;
@@ -58,7 +82,7 @@ class CommandMetadata {
       const module = await import(this.modulePath);
       const exports = module.default || module;
 
-      this.commands = new Map();
+      const commands = new Map();
 
       const commandList = getCommandList(exports);
 
@@ -68,7 +92,7 @@ class CommandMetadata {
         }
 
         for (const alias of cmd.cmd) {
-          this.commands.set(alias.toLowerCase(), {
+          commands.set(alias.toLowerCase(), {
             ...cmd,
             category: this.category,
             fileName: this.fileName,
@@ -77,12 +101,13 @@ class CommandMetadata {
         }
       }
 
+      this.commands = commands;
       this.loaded = true;
       this.loadTime = Date.now() - startTime;
       this.accessCount = 1;
       this.lastAccessed = Date.now();
 
-      return this.commands;
+      return commands;
     } catch (error) {
       throw new CommandError(
         `Failed to load command module ${this.modulePath}: ${getErrorMessage(error)}`,
@@ -115,7 +140,9 @@ class CommandMetadata {
 
 export class CommandRegistry {
   constructor() {
+    /** @type {Map<string, Map<string, CommandMetadata>>} */
     this.metadata = new Map();
+    /** @type {Map<string, CommandMetadata>} */
     this.commands = new Map();
     this.logger = null;
     this.cache = null;
@@ -162,9 +189,12 @@ export class CommandRegistry {
 
         for (const file of jsFiles) {
           const fileName = file.slice(0, -3);
-          const modulePath = cacheBust
-            ? `${join(categoryPath, file)}?hotReload=${Date.now()}-${Math.random()}`
-            : join(categoryPath, file);
+          const moduleUrl = pathToFileURL(join(categoryPath, file)).href;
+          const moduleUrlWithCacheBust = new URL(moduleUrl);
+          if (cacheBust) {
+            moduleUrlWithCacheBust.searchParams.set('hotReload', `${Date.now()}-${Math.random()}`);
+          }
+          const modulePath = moduleUrlWithCacheBust.href;
           const metadata = new CommandMetadata(folder.name, fileName, modulePath);
 
           categoryMetadata.set(fileName, metadata);

@@ -1,18 +1,65 @@
 import { container } from '../core/container.js';
 
+/**
+ * @typedef {{
+ *   pass: boolean,
+ *   status?: string,
+ *   message?: string,
+ *   details?: Record<string, unknown>
+ * }} HealthCheckResult
+ * @typedef {{
+ *   name: string,
+ *   status: string,
+ *   duration: number,
+ *   message: string,
+ *   details: Record<string, unknown>
+ * }} HealthCheckReport
+ * @typedef {{
+ *   recordTimer: (name: string, value: number) => void,
+ *   setGauge: (name: string, value: number) => void,
+ *   incrementCounter: (name: string) => void,
+ *   getGauge: (name: string) => unknown,
+ *   getTimerStats: (name: string) => { mean?: number } | undefined
+ * }} HealthMetricsCollector
+ * @typedef {{
+ *   getStats: () => { totalConnections: number, activeConnections: number },
+ *   get: (query: string) => Promise<unknown>
+ * }} HealthConnectionPool
+ * @typedef {{
+ *   getStats: () => { size: number },
+ *   set: (key: string, value: string, ttl: number) => Promise<unknown>,
+ *   get: (key: string) => Promise<unknown>,
+ *   delete: (key: string) => Promise<unknown>
+ * }} HealthCache
+ * @typedef {{ constant: (key: string) => unknown }} HealthConfigManager
+ */
+
+/**
+ * @template T
+ * @param {T|null} dependency
+ * @param {string} name
+ * @returns {T}
+ */
+function requireDependency(dependency, name) {
+  if (!dependency) {
+    throw new Error(`Health checker dependency '${name}' is not initialized`);
+  }
+  return dependency;
+}
+
 export class HealthChecker {
   constructor() {
-    /** @type {Map<string, {name:string,check:()=>Promise<any>,timeout:number}>} */
+    /** @type {Map<string, {name:string,check:()=>Promise<HealthCheckResult>,timeout:number}>} */
     this.checks = new Map();
-    /** @type {any|null} */
+    /** @type {unknown|null} */
     this.logger = null;
-    /** @type {any|null} */
+    /** @type {HealthMetricsCollector|null} */
     this.metricsCollector = null;
-    /** @type {any|null} */
+    /** @type {HealthConnectionPool|null} */
     this.connectionPool = null;
-    /** @type {any|null} */
+    /** @type {HealthCache|null} */
     this.cache = null;
-    /** @type {any|null} */
+    /** @type {HealthConfigManager|null} */
     this.configManager = null;
   }
 
@@ -26,7 +73,7 @@ export class HealthChecker {
     this.registerDefaultChecks();
   }
 
-  /** @param {string} name @param {() => Promise<any>} checkFunction @param {number} [timeout] */
+  /** @param {string} name @param {() => Promise<HealthCheckResult>} checkFunction @param {number} [timeout] */
   registerCheck(name, checkFunction, timeout = 5000) {
     this.checks.set(name, {
       name,
@@ -40,9 +87,10 @@ export class HealthChecker {
     return this.checks.delete(name);
   }
 
-  /** @returns {Promise<any>} */
+  /** @returns {Promise<{status:string,timestamp:number,uptime:number,version:unknown,duration:number,checks:HealthCheckReport[]}>} */
   async runAllChecks() {
     const startTime = Date.now();
+    /** @type {HealthCheckReport[]} */
     const results = [];
 
     for (const [name, healthCheck] of this.checks) {
@@ -53,21 +101,29 @@ export class HealthChecker {
     const overallStatus = this.calculateOverallStatus(results);
     const duration = Date.now() - startTime;
 
-    this.metricsCollector.recordTimer('health.check.duration', duration);
-    this.metricsCollector.setGauge('health.check.status', overallStatus === 'pass' ? 1 : 0);
-    this.metricsCollector.incrementCounter('health.check.total');
+    requireDependency(this.metricsCollector, 'metricsCollector').recordTimer(
+      'health.check.duration',
+      duration,
+    );
+    requireDependency(this.metricsCollector, 'metricsCollector').setGauge(
+      'health.check.status',
+      overallStatus === 'pass' ? 1 : 0,
+    );
+    requireDependency(this.metricsCollector, 'metricsCollector').incrementCounter(
+      'health.check.total',
+    );
 
     return {
       status: overallStatus,
       timestamp: startTime,
       uptime: process.uptime(),
-      version: this.configManager.constant('VERSION'),
+      version: requireDependency(this.configManager, 'configManager').constant('VERSION'),
       duration,
       checks: results,
     };
   }
 
-  /** @param {string} name @param {{check:()=>Promise<any>,timeout:number}} healthCheck @returns {Promise<any>} */
+  /** @param {string} name @param {{check:()=>Promise<HealthCheckResult>,timeout:number}} healthCheck @returns {Promise<HealthCheckReport>} */
   async runSingleCheck(name, healthCheck) {
     const startTime = Date.now();
 
@@ -80,10 +136,16 @@ export class HealthChecker {
       ]);
 
       const duration = Date.now() - startTime;
-      const status = result.pass ? 'pass' : 'fail';
+      const status = result.status || (result.pass ? 'pass' : 'fail');
 
-      this.metricsCollector.recordTimer(`health.check.${name}.duration`, duration);
-      this.metricsCollector.setGauge(`health.check.${name}.status`, status === 'pass' ? 1 : 0);
+      requireDependency(this.metricsCollector, 'metricsCollector').recordTimer(
+        `health.check.${name}.duration`,
+        duration,
+      );
+      requireDependency(this.metricsCollector, 'metricsCollector').setGauge(
+        `health.check.${name}.status`,
+        status === 'pass' ? 1 : 0,
+      );
 
       return {
         name,
@@ -93,19 +155,26 @@ export class HealthChecker {
         details: result.details || {},
       };
     } catch (error) {
-      const err = /** @type {any} */ (error);
       const duration = Date.now() - startTime;
 
-      this.metricsCollector.recordTimer(`health.check.${name}.duration`, duration);
-      this.metricsCollector.incrementCounter(`health.check.${name}.errors`);
-      this.metricsCollector.setGauge(`health.check.${name}.status`, 0);
+      requireDependency(this.metricsCollector, 'metricsCollector').recordTimer(
+        `health.check.${name}.duration`,
+        duration,
+      );
+      requireDependency(this.metricsCollector, 'metricsCollector').incrementCounter(
+        `health.check.${name}.errors`,
+      );
+      requireDependency(this.metricsCollector, 'metricsCollector').setGauge(
+        `health.check.${name}.status`,
+        0,
+      );
 
       return {
         name,
         status: 'fail',
         duration,
-        message: err?.message || String(err),
-        details: { error: err?.stack || String(err) },
+        message: error instanceof Error ? error.message : String(error),
+        details: { error: error instanceof Error ? error.stack || error.message : String(error) },
       };
     }
   }
@@ -149,10 +218,9 @@ export class HealthChecker {
             details: stats,
           };
         } catch (error) {
-          const err = /** @type {any} */ (error);
           return {
             pass: false,
-            message: `Database query failed: ${err?.message || String(err)}`,
+            message: `Database query failed: ${error instanceof Error ? error.message : String(error)}`,
           };
         }
       },
@@ -187,10 +255,9 @@ export class HealthChecker {
             details: stats,
           };
         } catch (error) {
-          const err = /** @type {any} */ (error);
           return {
             pass: false,
-            message: `Cache operation failed: ${err?.message || String(err)}`,
+            message: `Cache operation failed: ${error instanceof Error ? error.message : String(error)}`,
           };
         }
       },
@@ -205,8 +272,9 @@ export class HealthChecker {
         const usedMemory = memUsage.heapUsed;
         const memoryUsage = (usedMemory / totalMemory) * 100;
 
-        const warningThreshold = this.configManager.constant('MEMORY_WARNING_THRESHOLD') || 80;
-        const criticalThreshold = this.configManager.constant('MEMORY_CRITICAL_THRESHOLD') || 90;
+        const configManager = requireDependency(this.configManager, 'configManager');
+        const warningThreshold = Number(configManager.constant('MEMORY_WARNING_THRESHOLD')) || 80;
+        const criticalThreshold = Number(configManager.constant('MEMORY_CRITICAL_THRESHOLD')) || 90;
 
         if (memoryUsage >= criticalThreshold) {
           return {
@@ -249,8 +317,9 @@ export class HealthChecker {
         const cpuUsage = process.cpuUsage();
         const cpuPercent = (cpuUsage.user + cpuUsage.system) / 1000000; // Convert to percentage
 
-        const warningThreshold = this.configManager.constant('CPU_WARNING_THRESHOLD') || 70;
-        const criticalThreshold = this.configManager.constant('CPU_CRITICAL_THRESHOLD') || 85;
+        const configManager = requireDependency(this.configManager, 'configManager');
+        const warningThreshold = Number(configManager.constant('CPU_WARNING_THRESHOLD')) || 70;
+        const criticalThreshold = Number(configManager.constant('CPU_CRITICAL_THRESHOLD')) || 85;
 
         if (cpuPercent >= criticalThreshold) {
           return {
@@ -298,8 +367,9 @@ export class HealthChecker {
 
         const lag = Number(process.hrtime.bigint() - start) / 1000000; // Convert to milliseconds
 
-        const warningThreshold = this.configManager.constant('EVENT_LOOP_WARNING_LAG') || 10;
-        const criticalThreshold = this.configManager.constant('EVENT_LOOP_CRITICAL_LAG') || 25;
+        const configManager = requireDependency(this.configManager, 'configManager');
+        const warningThreshold = Number(configManager.constant('EVENT_LOOP_WARNING_LAG')) || 10;
+        const criticalThreshold = Number(configManager.constant('EVENT_LOOP_CRITICAL_LAG')) || 25;
 
         if (lag >= criticalThreshold) {
           return {
@@ -336,10 +406,9 @@ export class HealthChecker {
 
           return { pass: true };
         } catch (error) {
-          const err = /** @type {any} */ (error);
           return {
             pass: false,
-            message: `File system error: ${err?.message || String(err)}`,
+            message: `File system error: ${error instanceof Error ? error.message : String(error)}`,
           };
         }
       },
@@ -356,6 +425,7 @@ export class HealthChecker {
           { name: '@cacheable/node-cache', module: '@cacheable/node-cache' },
         ];
 
+        /** @type {Array<{name:string,status:string,error?:string}>} */
         const results = [];
 
         for (const dep of dependencies) {
@@ -363,11 +433,10 @@ export class HealthChecker {
             await import(dep.module);
             results.push({ name: dep.name, status: 'available' });
           } catch (error) {
-            const err = /** @type {any} */ (error);
             results.push({
               name: dep.name,
               status: 'unavailable',
-              error: err?.message || String(err),
+              error: error instanceof Error ? error.message : String(error),
             });
           }
         }
@@ -391,17 +460,22 @@ export class HealthChecker {
     );
   }
 
-  /** @returns {{totalChecks:number,checkNames:string[],lastRun:any,averageDuration:number}} */
+  /** @returns {{totalChecks:number,checkNames:string[],lastRun:unknown,averageDuration:number}} */
   getSummary() {
     return {
       totalChecks: this.checks.size,
       checkNames: Array.from(this.checks.keys()),
-      lastRun: this.metricsCollector.getGauge('health.check.last_run'),
-      averageDuration: this.metricsCollector.getTimerStats('health.check.duration')?.mean || 0,
+      lastRun: requireDependency(this.metricsCollector, 'metricsCollector').getGauge(
+        'health.check.last_run',
+      ),
+      averageDuration:
+        requireDependency(this.metricsCollector, 'metricsCollector').getTimerStats(
+          'health.check.duration',
+        )?.mean || 0,
     };
   }
 
-  /** @param {string} name @returns {any} */
+  /** @param {string} name @returns {{name:string,check:()=>Promise<HealthCheckResult>,timeout:number}|undefined} */
   getCheck(name) {
     return this.checks.get(name);
   }
@@ -414,7 +488,7 @@ export class HealthChecker {
     }));
   }
 
-  /** @param {string} name @returns {Promise<any>} */
+  /** @param {string} name @returns {Promise<HealthCheckReport>} */
   async runCheck(name) {
     const healthCheck = this.checks.get(name);
     if (!healthCheck) {
@@ -461,6 +535,7 @@ export class HealthChecker {
 
   async createReadinessProbe() {
     const criticalChecks = ['database', 'cache'];
+    /** @type {HealthCheckReport[]} */
     const results = [];
 
     for (const checkName of criticalChecks) {

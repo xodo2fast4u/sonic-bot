@@ -23,6 +23,53 @@ const db = openDatabase(DB_PATH);
 db.pragma('journal_mode = WAL');
 
 /**
+ * @typedef {{
+ *   id: string,
+ *   balance: number,
+ *   bank: number,
+ *   total_earned: number,
+ *   display_name: string|null,
+ *   created_at: number
+ * }} UserDatabaseRow
+ * @typedef {{ item_name: string, quantity: number }} InventoryDatabaseRow
+ * @typedef {{from_id:string|null,to_id:string|null,amount:number,type:string,timestamp:number}} TransactionDatabaseRow
+ * @typedef {{total_users:number,total_cash:number|null,total_bank:number|null,total_wealth:number|null}} EconomyStatsRow
+ * @typedef {{
+ *   user_id: string,
+ *   name: string|null,
+ *   level: number,
+ *   xp: number,
+ *   hp: number,
+ *   max_hp: number,
+ *   attack: number,
+ *   defense: number,
+ *   magical_power_name: string,
+ *   magical_power: number,
+ *   equipped_item: string|null,
+ *   equipped_armour: string|null,
+ *   equipped_accessory: string|null,
+ *   character_class: string|null,
+ *   level_up_messages: number,
+ *   battles_won: number,
+ *   battles_lost: number,
+ *   monsters_defeated: number
+ * }} CharacterDatabaseRow
+ */
+
+/**
+ * @param {CharacterDatabaseRow} character
+ */
+function toServiceCharacter(character) {
+  return {
+    ...character,
+    character_class: character.character_class ?? undefined,
+    equipped_item: character.equipped_item ?? undefined,
+    equipped_armour: character.equipped_armour ?? undefined,
+    equipped_accessory: character.equipped_accessory ?? undefined,
+  };
+}
+
+/**
  * Initialize tables
  * Note: We store just the number part (without @s.whatsapp.net or @lid)
  * This ensures consistency regardless of LID/PN format changes
@@ -281,7 +328,7 @@ export const getUser = (/** @type {string} */ userId) => {
   if (!id) return null;
 
   statements.createUser.run(id);
-  const user = statements.getUser.get(id);
+  const user = /** @type {UserDatabaseRow|undefined} */ (statements.getUser.get(id));
 
   if (!user) return null;
 
@@ -375,7 +422,7 @@ export const applyRobberyProtectionPenalty = (
   statements.createUser.run(target);
 
   const penalty = db.transaction(() => {
-    const robberUser = statements.getUser.get(robber);
+    const robberUser = /** @type {UserDatabaseRow|undefined} */ (statements.getUser.get(robber));
     const paid = Math.min(robberUser?.balance ?? 0, amount);
     const funded = amount - paid;
 
@@ -438,31 +485,28 @@ export const transferCoins = (
 };
 
 export const getLeaderboard = (/** @type {number} */ limit = 10) => {
-  return statements.getLeaderboard
-    .all(limit)
-    .map(
-      (
-        /** @type {{ id: string, balance: number, bank: number, total_earned: number, display_name: string|null }} */ user,
-      ) => ({
-        id: user.id,
-        balance: user.balance,
-        bank: user.bank,
-        totalEarned: user.total_earned,
-        displayName: user.display_name,
-      }),
-    );
+  const users = /** @type {Array<Omit<UserDatabaseRow, 'created_at'>>} */ (
+    statements.getLeaderboard.all(limit)
+  );
+  return users.map((user) => ({
+    id: user.id,
+    balance: user.balance,
+    bank: user.bank,
+    totalEarned: user.total_earned,
+    displayName: user.display_name,
+  }));
 };
 
 export const getTransactions = (/** @type {string} */ userId, /** @type {number} */ limit = 10) => {
   const id = jid.fromUser(userId);
   if (!id) return [];
 
-  return statements.getTransactions.all(id, id, limit);
+  return /** @type {TransactionDatabaseRow[]} */ (statements.getTransactions.all(id, id, limit));
 };
 
 export const getInventory = (/** @type {string} */ userId) => {
   const id = jid.fromUser(userId);
-  return statements.getInventory.all(id);
+  return /** @type {InventoryDatabaseRow[]} */ (statements.getInventory.all(id));
 };
 
 export const addItem = (
@@ -541,9 +585,10 @@ export const withdraw = (/** @type {string} */ userId, /** @type {number} */ amo
 };
 
 export const getEconomyStats = () => {
-  return db
-    .prepare(
-      `
+  const stats = /** @type {EconomyStatsRow|undefined} */ (
+    db
+      .prepare(
+        `
     SELECT 
       COUNT(*) as total_users,
       SUM(balance) as total_cash,
@@ -551,17 +596,25 @@ export const getEconomyStats = () => {
       SUM(balance + bank) as total_wealth
     FROM users
   `,
-    )
-    .get();
+      )
+      .get()
+  );
+  if (!stats) {
+    throw new Error('Economy statistics query returned no result');
+  }
+  return stats;
 };
 
-export const getCharacter = (/** @type {string} */ userId, pushName = '') => {
+export const getCharacter = (
+  /** @type {string} */ userId,
+  /** @type {string|null|undefined} */ pushName = '',
+) => {
   const id = jid.fromUser(userId);
   if (!id) return null;
 
   statements.createUser.run(id);
 
-  let character = statements.getCharacter.get(id);
+  let character = /** @type {CharacterDatabaseRow|undefined} */ (statements.getCharacter.get(id));
 
   if (!character) {
     const randomStats = generateRandomStartingStats();
@@ -574,19 +627,22 @@ export const getCharacter = (/** @type {string} */ userId, pushName = '') => {
       randomStats.magical_power_name,
       randomStats.magical_power,
     );
-    character = statements.getCharacter.get(id);
+    character = /** @type {CharacterDatabaseRow|undefined} */ (statements.getCharacter.get(id));
+    if (!character) {
+      throw new Error(`Character row missing after creation for user ${id}`);
+    }
   } else if (pushName && pushName.trim() && character.name !== pushName.trim()) {
     statements.updateCharacterName.run(pushName.trim(), id);
     character.name = pushName.trim();
   }
 
-  return resolveCharacterWithGodmode(character, id);
+  return resolveCharacterWithGodmode(toServiceCharacter(character), id);
 };
 
 export const awardCommandXp = (
   /** @type {string} */ userId,
   /** @type {number} */ xpAmount,
-  pushName = '',
+  /** @type {string|null|undefined} */ pushName = '',
 ) => {
   const id = jid.fromUser(userId);
   if (!id) return null;
@@ -605,7 +661,7 @@ export const awardCommandXp = (
     };
   }
 
-  const dbChar = statements.getCharacter.get(id);
+  const dbChar = /** @type {CharacterDatabaseRow|undefined} */ (statements.getCharacter.get(id));
   if (!dbChar) return null;
 
   let xp = dbChar.xp + xpAmount;
@@ -733,20 +789,35 @@ export const toggleLevelUpSetting = (/** @type {string} */ userId) => {
 
   getCharacter(id);
   statements.toggleLevelUp.run(id);
-  const updated = statements.getCharacter.get(id);
+  const updated = /** @type {CharacterDatabaseRow|undefined} */ (statements.getCharacter.get(id));
   return updated?.level_up_messages === 1;
 };
 
 export const getCombatLeaderboard = (/** @type {number} */ limit = 10) => {
-  const rows = statements.getCombatLeaderboard.all(limit);
-  return rows.map((char) => resolveCharacterWithGodmode(char, char.user_id));
+  const rows = /** @type {CharacterDatabaseRow[]} */ (statements.getCombatLeaderboard.all(limit));
+  return rows
+    .map((char) => {
+      const character = resolveCharacterWithGodmode(toServiceCharacter(char), char.user_id);
+      if (!character) return null;
+      return {
+        ...character,
+        name: char.name,
+        battles_won: char.battles_won,
+        battles_lost: char.battles_lost,
+        monsters_defeated: char.monsters_defeated,
+      };
+    })
+    .filter((character) => character !== null);
 };
 
 export const recordCombatResult = (
   /** @type {string} */ winnerId,
   /** @type {string} */ loserId,
   /** @type {number} */ purse = 0,
-  /** @type {{ wonItem?: any, destroyedItem?: any }} */ itemAction = {},
+  /** @type {{
+   *   wonItem?: { name: string, id: string },
+   *   destroyedItem?: { name: string, id: string }
+   * }} */ itemAction = {},
 ) => {
   const wId = jid.fromUser(winnerId);
   const lId = jid.fromUser(loserId);
@@ -803,7 +874,7 @@ export const claimPeriodicReward = (
 
 /** @param {string} key */
 export const getBotSetting = (key) => {
-  const row = statements.getBotSetting.get(key);
+  const row = /** @type {{value:string}|undefined} */ (statements.getBotSetting.get(key));
   return row?.value ?? null;
 };
 
@@ -814,9 +885,8 @@ export const setBotSetting = (key, value) => {
 };
 
 export const getAdminOnlyGroups = () => {
-  return statements.getAdminOnlyGroups
-    .all()
-    .map((/** @type {{ group_jid: string }} */ row) => row.group_jid);
+  const rows = /** @type {Array<{group_jid:string}>} */ (statements.getAdminOnlyGroups.all());
+  return rows.map((row) => row.group_jid);
 };
 
 /** @param {string} groupJid @param {boolean} enabled */

@@ -2,26 +2,36 @@ import { BaseRepository } from './base-repository.js';
 import { container } from '../../core/container.js';
 import { InsufficientFundsError, InvalidTransactionError } from '../../core/errors.js';
 
+/**
+ * @typedef {typeof import('../../utils/utils.js').jid} JidUtils
+ * @typedef {import('../../../types/index.js').User} UserRecord
+ */
+
 export class UserRepository extends BaseRepository {
   constructor() {
     super('users');
-    /** @type {any|null} */
+    /** @type {JidUtils|null} */
     this.jidUtils = null;
   }
 
   /** @override */
   async initialize() {
     await super.initialize();
-    this.jidUtils = container.resolve('utils').jid;
+    this.jidUtils = /** @type {{jid: JidUtils}} */ (container.resolve('utils')).jid;
   }
 
-  /** @param {any} userId @returns {string} */
+  getJidUtils() {
+    if (!this.jidUtils) throw new Error('User repository utilities are not initialized');
+    return this.jidUtils;
+  }
+
+  /** @param {unknown} userId @returns {string} */
   normalizeUserId(userId) {
-    const digits = this.jidUtils.fromUser(userId);
-    return digits ? this.jidUtils.toUser(digits) : '';
+    const digits = this.getJidUtils().fromUser(userId);
+    return digits ? this.getJidUtils().toUser(digits) : '';
   }
 
-  /** @param {any} userId @returns {Promise<any>} */
+  /** @param {unknown} userId @returns {Promise<UserRecord>} */
   async getOrCreate(userId) {
     const id = this.normalizeUserId(userId);
     if (!id) {
@@ -35,10 +45,12 @@ export class UserRepository extends BaseRepository {
       user = await this.findById(id, false);
     }
 
-    return this.mapUser(user);
+    const profile = this.mapUser(user);
+    if (!profile) throw new InvalidTransactionError('User record was not found after creation', id);
+    return profile;
   }
 
-  /** @param {any} userId @param {number} amount @returns {Promise<number>} */
+  /** @param {unknown} userId @param {number} amount @returns {Promise<number>} */
   async addCoins(userId, amount) {
     const id = this.normalizeUserId(userId);
     if (!id || !Number.isSafeInteger(amount) || amount < 0) {
@@ -65,7 +77,7 @@ export class UserRepository extends BaseRepository {
     return await this.getBalance(id);
   }
 
-  /** @param {any} userId @param {number} amount @returns {Promise<number>} */
+  /** @param {unknown} userId @param {number} amount @returns {Promise<number>} */
   async removeCoins(userId, amount) {
     const id = this.normalizeUserId(userId);
     if (!id || !Number.isSafeInteger(amount) || amount < 0) {
@@ -89,9 +101,9 @@ export class UserRepository extends BaseRepository {
     return await this.getBalance(id);
   }
 
-  /** @param {any} userId @param {number} amount @returns {Promise<number>} */
+  /** @param {unknown} userId @param {number} amount @returns {Promise<number>} */
   async setBalance(userId, amount) {
-    const id = this.jidUtils.fromUser(userId);
+    const id = this.getJidUtils().fromUser(userId);
     if (!id || !Number.isSafeInteger(amount) || amount < 0) {
       throw new InvalidTransactionError('Invalid balance or user ID');
     }
@@ -103,7 +115,7 @@ export class UserRepository extends BaseRepository {
     return amount;
   }
 
-  /** @param {any} fromId @param {any} toId @param {number} amount @returns {Promise<any>} */
+  /** @param {unknown} fromId @param {unknown} toId @param {number} amount @returns {Promise<unknown>} */
   async transferCoins(fromId, toId, amount) {
     const from = this.normalizeUserId(fromId);
     const to = this.normalizeUserId(toId);
@@ -143,14 +155,20 @@ export class UserRepository extends BaseRepository {
     });
   }
 
-  /** @param {any} userId @returns {Promise<number>} */
+  /** @param {unknown} userId @returns {Promise<number>} */
   async getBalance(userId) {
     const id = this.normalizeUserId(userId);
     const result = await this.get('SELECT balance FROM users WHERE id = ?', [id], 'getBalance');
-    return result ? result.balance : 0;
+    if (result === undefined) return 0;
+    if (typeof result !== 'object' || result === null || !('balance' in result)) {
+      throw new TypeError('Invalid user balance database row');
+    }
+    if (typeof result.balance !== 'number')
+      throw new TypeError('Invalid user balance database row');
+    return result.balance;
   }
 
-  /** @param {any} userId @param {number} amount @returns {Promise<any>} */
+  /** @param {unknown} userId @param {number} amount @returns {Promise<unknown>} */
   async deposit(userId, amount) {
     const id = this.normalizeUserId(userId);
     if (!id || !Number.isSafeInteger(amount) || amount < 0) {
@@ -171,12 +189,13 @@ export class UserRepository extends BaseRepository {
       throw new InsufficientFundsError(id, amount, balance);
     }
     await this.logTransaction(id, null, amount, 'deposit');
-    await this.cache.delete(`users:${id}`);
+    await this.getCache().delete(`users:${id}`);
     await this.clearCache();
 
     const updated = this.mapUser(
       await this.get('SELECT * FROM users WHERE id = ?', [id], 'getUpdatedUser'),
     );
+    if (!updated) throw new TypeError('Updated user record was not found');
     return {
       success: true,
       balance: updated.balance,
@@ -184,7 +203,7 @@ export class UserRepository extends BaseRepository {
     };
   }
 
-  /** @param {any} userId @param {number} amount @returns {Promise<any>} */
+  /** @param {unknown} userId @param {number} amount @returns {Promise<unknown>} */
   async withdraw(userId, amount) {
     const id = this.normalizeUserId(userId);
     if (!id || !Number.isSafeInteger(amount) || amount < 0) {
@@ -205,12 +224,13 @@ export class UserRepository extends BaseRepository {
       throw new InsufficientFundsError(id, amount, user.bank);
     }
     await this.logTransaction(null, id, amount, 'withdraw');
-    await this.cache.delete(`users:${id}`);
+    await this.getCache().delete(`users:${id}`);
     await this.clearCache();
 
     const updated = this.mapUser(
       await this.get('SELECT * FROM users WHERE id = ?', [id], 'getUpdatedUser'),
     );
+    if (!updated) throw new TypeError('Updated user record was not found');
     return {
       success: true,
       balance: updated.balance,
@@ -218,7 +238,7 @@ export class UserRepository extends BaseRepository {
     };
   }
 
-  /** @param {number} [limit] @param {string} [sortBy] @returns {Promise<any[]>} */
+  /** @param {number} [limit] @param {string} [sortBy] @returns {Promise<unknown[]>} */
   async getLeaderboard(limit = 10, sortBy = 'total') {
     let orderBy;
     switch (sortBy) {
@@ -242,10 +262,10 @@ export class UserRepository extends BaseRepository {
     `;
 
     const results = await this.all(query, [limit], 'getLeaderboard');
-    return results.map((/** @type {any} */ user) => this.mapUser(user));
+    return results.map((/** @type {unknown} */ user) => this.mapUser(user));
   }
 
-  /** @returns {Promise<any>} */
+  /** @returns {Promise<unknown>} */
   async getEconomyStats() {
     const query = `
       SELECT 
@@ -262,9 +282,9 @@ export class UserRepository extends BaseRepository {
     return await this.get(query, [], 'getEconomyStats');
   }
 
-  /** @param {any} userId @returns {Promise<any>} */
+  /** @param {unknown} userId @returns {Promise<unknown>} */
   async getUserStats(userId) {
-    const id = this.jidUtils.fromUser(userId);
+    const id = this.getJidUtils().fromUser(userId);
     const user = await this.getOrCreate(id);
 
     const transactionCount = await this.get(
@@ -273,14 +293,21 @@ export class UserRepository extends BaseRepository {
       'getUserTransactionCount',
     );
 
+    const count =
+      typeof transactionCount === 'object' &&
+      transactionCount !== null &&
+      'count' in transactionCount &&
+      typeof transactionCount.count === 'number'
+        ? transactionCount.count
+        : 0;
     return {
       ...user,
-      transactionCount: transactionCount ? transactionCount.count : 0,
+      transactionCount: count,
       totalWealth: user.balance + user.bank,
     };
   }
 
-  /** @param {any} fromId @param {any} toId @param {number} amount @param {any} type @returns {Promise<any>} */
+  /** @param {string|null} fromId @param {string|null} toId @param {number} amount @param {string} type @returns {Promise<void>} */
   async logTransaction(fromId, toId, amount, type) {
     const query = `
       INSERT INTO transactions (from_id, to_id, amount, type)
@@ -290,9 +317,9 @@ export class UserRepository extends BaseRepository {
     await this.execute(query, [fromId, toId, amount, type], 'logTransaction');
   }
 
-  /** @param {any} userId @param {number} [limit] @param {number} [offset] @returns {Promise<any[]>} */
+  /** @param {unknown} userId @param {number} [limit] @param {number} [offset] @returns {Promise<unknown[]>} */
   async getTransactions(userId, limit = 10, offset = 0) {
-    const id = this.jidUtils.fromUser(userId);
+    const id = this.getJidUtils().fromUser(userId);
     const query = `
       SELECT * FROM transactions 
       WHERE from_id = ? OR to_id = ?
@@ -303,7 +330,7 @@ export class UserRepository extends BaseRepository {
     return await this.all(query, [id, id, limit, offset], 'getTransactions');
   }
 
-  /** @param {any} query @param {number} [limit] @returns {Promise<any[]>} */
+  /** @param {unknown} query @param {number} [limit] @returns {Promise<unknown[]>} */
   async searchUsers(query, limit = 10) {
     const searchQuery = `
       SELECT id, balance, bank, total_earned, created_at
@@ -314,31 +341,51 @@ export class UserRepository extends BaseRepository {
     `;
 
     const results = await this.all(searchQuery, [`%${query}%`, limit], 'searchUsers');
-    return results.map((/** @type {any} */ user) => this.mapUser(user));
+    return results.map((/** @type {unknown} */ user) => this.mapUser(user));
   }
 
-  /** @param {any} dbUser @returns {any|null} */
+  /** @param {unknown} dbUser @returns {UserRecord|null} */
   mapUser(dbUser) {
-    if (!dbUser) return null;
+    if (typeof dbUser !== 'object' || dbUser === null) return null;
+    const row = /** @type {Record<string, unknown>} */ (dbUser);
+    const balance = row['balance'] === null || row['balance'] === undefined ? 0 : row['balance'];
+    const bank = row['bank'] === null || row['bank'] === undefined ? 0 : row['bank'];
+    const totalEarned =
+      row['total_earned'] === null || row['total_earned'] === undefined ? 0 : row['total_earned'];
+    const createdAt =
+      typeof row['created_at'] === 'number'
+        ? row['created_at']
+        : typeof row['created_at'] === 'string'
+          ? Date.parse(row['created_at'])
+          : Number.NaN;
+    if (
+      typeof row['id'] !== 'string' ||
+      typeof balance !== 'number' ||
+      typeof bank !== 'number' ||
+      typeof totalEarned !== 'number' ||
+      !Number.isFinite(createdAt)
+    ) {
+      throw new TypeError('Invalid user database row');
+    }
 
     return {
-      id: dbUser.id,
-      balance: dbUser.balance || 0,
-      bank: dbUser.bank || 0,
-      totalEarned: dbUser.total_earned || 0,
-      createdAt: dbUser.created_at,
-      totalWealth: (dbUser.balance || 0) + (dbUser.bank || 0),
+      id: row['id'],
+      balance,
+      bank,
+      totalEarned,
+      createdAt,
+      totalWealth: balance + bank,
     };
   }
 
-  /** @param {Array<{userId:any}>} updates @returns {Promise<any[]>} */
+  /** @param {Array<{userId:unknown}>} updates @returns {Promise<unknown[]>} */
   async batchUpdateUsers(updates) {
     return await this.transaction(async () => {
       const results = [];
 
       for (const update of updates) {
         const { userId, ...data } = update;
-        const id = this.jidUtils.fromUser(userId);
+        const id = this.getJidUtils().fromUser(userId);
 
         const fields = Object.keys(data);
         const setClause = fields.map((field) => `${field} = ?`).join(', ');
@@ -354,7 +401,7 @@ export class UserRepository extends BaseRepository {
     });
   }
 
-  /** @param {number} [days] @returns {Promise<any[]>} */
+  /** @param {number} [days] @returns {Promise<unknown[]>} */
   async getInactiveUsers(days = 30) {
     const query = `
       SELECT u.* FROM users u
@@ -366,6 +413,6 @@ export class UserRepository extends BaseRepository {
 
     const cutoffTime = Date.now() - days * 24 * 60 * 60 * 1000;
     const results = await this.all(query, [cutoffTime, cutoffTime], 'getInactiveUsers');
-    return results.map((/** @type {any} */ user) => this.mapUser(user));
+    return results.map((/** @type {unknown} */ user) => this.mapUser(user));
   }
 }

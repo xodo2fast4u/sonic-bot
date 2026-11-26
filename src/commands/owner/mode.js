@@ -42,7 +42,7 @@ export default {
     const detail = (args[1] || '').toLowerCase();
 
     if (!sub || sub === 'status' || sub === 'show' || sub === 'current') {
-      await text(formatModeStatus(chatJid));
+      await text(formatModeStatus(chatJid ?? undefined));
       return;
     }
 
@@ -75,7 +75,7 @@ export default {
 
         setGroupAdminMode(chatJid, true);
         await text(
-          `${e.check} Admin mode enabled for *this group*. Sonic still works normally in DMs and other groups.\n\n${formatModeStatus(chatJid)}`,
+          `${e.check} Admin mode enabled for *this group*. Sonic still works normally in DMs and other groups.\n\n${formatModeStatus(chatJid ?? undefined)}`,
         );
         return;
       }
@@ -83,7 +83,7 @@ export default {
       if (detail === 'all' || detail === 'global') {
         setMode('admin');
         await text(
-          `${e.check} Admin mode enabled for *all group chats*. DMs still work normally.\n\n${formatModeStatus(chatJid)}`,
+          `${e.check} Admin mode enabled for *all group chats*. DMs still work normally.\n\n${formatModeStatus(chatJid ?? undefined)}`,
         );
         return;
       }
@@ -98,14 +98,14 @@ export default {
         if (state.mode === 'admin') {
           setMode('public');
           await text(
-            `${e.check} Global admin mode turned off (switched to *public*).\n\n${formatModeStatus(chatJid)}`,
+            `${e.check} Global admin mode turned off (switched to *public*).\n\n${formatModeStatus(chatJid ?? undefined)}`,
           );
           return;
         }
 
         setGroupAdminMode(chatJid, false);
         await text(
-          `${e.check} Admin-only disabled for *this group*.\n\n${formatModeStatus(chatJid)}`,
+          `${e.check} Admin-only disabled for *this group*.\n\n${formatModeStatus(chatJid ?? undefined)}`,
         );
         return;
       }
@@ -117,7 +117,7 @@ export default {
           setMode('public');
         }
         await text(
-          `${e.check} Cleared all per-group admin overrides${state.mode === 'admin' ? ' and switched global mode to *public*' : ''}.\n\n${formatModeStatus(chatJid)}`,
+          `${e.check} Cleared all per-group admin overrides${state.mode === 'admin' ? ' and switched global mode to *public*' : ''}.\n\n${formatModeStatus(chatJid ?? undefined)}`,
         );
         return;
       }
@@ -132,6 +132,8 @@ export default {
     }
 
     setMode(sub);
-    await text(`${e.check} Operating mode set to *${sub}*.\n\n${formatModeStatus(chatJid)}`);
+    await text(
+      `${e.check} Operating mode set to *${sub}*.\n\n${formatModeStatus(chatJid ?? undefined)}`,
+    );
   },
 };

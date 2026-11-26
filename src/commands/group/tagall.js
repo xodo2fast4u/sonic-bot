@@ -8,19 +8,30 @@ export default {
   desc: 'Tag all members',
 
   run: async ({ sonic, msg }, args) => {
+    const groupJid = msg.key.remoteJid;
+    if (!groupJid) return;
     const meta = await checkPerms(sonic, msg, { admin: true });
     if (!meta) return;
 
-    const memberIds = meta.participants.map((/** @type {any} */ p) => p.id);
+    const participants = meta.participants.filter(
+      (/** @type {unknown} */ participant) =>
+        participant !== null &&
+        typeof participant === 'object' &&
+        (('id' in participant && typeof participant.id === 'string') ||
+          ('phoneNumber' in participant && typeof participant.phoneNumber === 'string')),
+    );
+    const memberIds = participants
+      .map((participant) => participant.id)
+      .filter((id) => typeof id === 'string');
 
-    const mentions = meta.participants
-      .map((/** @type {any} */ p) => `@${jid.getParticipantNumber(p)}`)
+    const mentions = participants
+      .map((participant) => `@${jid.getParticipantNumber(participant)}`)
       .join('\n');
 
     const text = args.length ? `${args.join(' ')}\n\n` : '';
 
     await sonic.sendMessage(
-      msg.key.remoteJid,
+      groupJid,
       {
         text: `${text}${e.sonic} *Tagging ${memberIds.length} members:*\n\n${mentions}`,
         mentions: memberIds,

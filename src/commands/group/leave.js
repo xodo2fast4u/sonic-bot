@@ -8,10 +8,12 @@ export default {
   desc: 'Leave group',
 
   run: async ({ sonic, msg }, args) => {
-    const groupJid = args[0] ? jid.toUser(args[0]) : msg.key.remoteJid;
+    const remoteJid = msg.key.remoteJid;
+    const groupJid = args[0] ? jid.toUser(args[0]) : remoteJid;
 
-    if (!jid.isGroup(groupJid)) {
-      return send.text(sonic, msg, `${e.cross} Group only!`);
+    if (!groupJid || !jid.isGroup(groupJid)) {
+      await send.text(sonic, msg, `${e.cross} Group only!`);
+      return;
     }
 
     const metadata = await checkPerms(sonic, msg, { admin: true });

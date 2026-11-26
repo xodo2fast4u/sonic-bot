@@ -89,6 +89,9 @@ export default {
   run: async ({ msg, react, text, voice, sonic }, args) => {
     if (!(await checkEconCooldown(sonic, msg, 'play', PLAY_COOLDOWN_MS))) return;
 
+    /** @type {string|undefined} */
+    let downloadedFilePath;
+
     try {
       const query =
         (args.length ? args.join(' ') : '').trim() ||
@@ -102,15 +105,19 @@ export default {
       await react('🎵');
 
       const result = await downloadSongFromQuery(query);
+      downloadedFilePath = result.filePath;
       const source = await fs.readFile(result.filePath);
       const voiceAudio = await transcodeToVoiceNote(source);
       const { waveform, seconds } = await createVoiceWaveform(voiceAudio);
 
       await voice(voiceAudio, waveform, seconds);
-      await cleanupDownloadedSong(result.filePath);
     } catch (error) {
       logger.error('play command failed', error);
       await text(`${e.cross} Song failed.`);
+    } finally {
+      if (downloadedFilePath) {
+        await cleanupDownloadedSong(downloadedFilePath);
+      }
     }
   },
 };

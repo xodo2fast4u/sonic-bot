@@ -195,7 +195,7 @@ export const shouldSendGroupParticipantMessages = (groupJid) => {
 
 /**
  * Status for !mode / !modestatus.
- * @param {string} [currentChatJid]
+ * @param {string|null} [currentChatJid]
  */
 export const formatModeStatus = (currentChatJid) => {
   ensureLoaded();

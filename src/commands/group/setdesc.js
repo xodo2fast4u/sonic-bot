@@ -8,10 +8,12 @@ export default {
   desc: 'Change group description',
 
   run: async ({ text, sonic, msg }, args) => {
+    const groupJid = msg.key.remoteJid;
+    if (!groupJid) return text(`${e.warn} Run this command in a group.`);
     if (!(await checkPerms(sonic, msg, { admin: true, botAdmin: true }))) return;
 
     try {
-      await sonic.groupUpdateDescription(msg.key.remoteJid, args.join(' ') || undefined);
+      await sonic.groupUpdateDescription(groupJid, args.join(' ') || undefined);
       await text(`${e.check} Description ${args.length ? 'updated' : 'removed'}!`);
     } catch (err) {
       logger.error('[group:setdesc]', err);

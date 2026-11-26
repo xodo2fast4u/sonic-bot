@@ -7,8 +7,8 @@ import { createSticker } from '../../utils/sticker-helpers.js';
 /**
  * Extracts the target media source message and its type.
  *
- * @param {any} msg
- * @returns {{ source: any, isVideo: boolean } | null}
+ * @param {import('baileys').WAMessage} msg
+ * @returns {{ source: import('baileys').WAMessage, isVideo: boolean } | null}
  */
 const getSourceMessage = (msg) => {
   const content = extractMessageContent(msg?.message);
@@ -37,7 +37,7 @@ const getSourceMessage = (msg) => {
     ) {
       return {
         source: {
-          key: msg?.key,
+          ...msg,
           message: quoted,
         },
         isVideo: Boolean(quotedContent?.videoMessage),
@@ -47,7 +47,7 @@ const getSourceMessage = (msg) => {
     if (quotedContent?.documentMessage?.mimetype?.startsWith('image/')) {
       return {
         source: {
-          key: msg?.key,
+          ...msg,
           message: quoted,
         },
         isVideo: false,

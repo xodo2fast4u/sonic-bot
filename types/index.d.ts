@@ -89,7 +89,7 @@ export interface SonicErrorData {
   name: string;
   message: string;
   code: string;
-  context: Record<string, any>;
+  context: Record<string, unknown>;
   correlationId: string;
   timestamp: string;
   severity: 'fatal' | 'error' | 'warn' | 'info';
@@ -98,7 +98,7 @@ export interface SonicErrorData {
 
 export interface ValidationError {
   field: string;
-  value: any;
+  value: unknown;
   reason: string;
 }
 
@@ -127,7 +127,7 @@ export interface Transaction {
 }
 
 export interface QueryOptions {
-  where?: Record<string, any>;
+  where?: Record<string, unknown>;
   orderBy?: string;
   limit?: number;
   offset?: number;
@@ -156,8 +156,8 @@ export interface CommandHelpers {
   text: (message: string) => Promise<void>;
   mention: (text: string, mentions: string[]) => Promise<void>;
   contact: (displayName: string, phoneNumbers: string[]) => Promise<void>;
-  react: (emoji: string, key?: any) => Promise<void>;
-  edit: (key: any, text: string, mentions?: string[]) => Promise<void>;
+  react: (emoji: string, key?: import('baileys').WAMessageKey) => Promise<void>;
+  edit: (key: import('baileys').WAMessageKey, text: string, mentions?: string[]) => Promise<void>;
   image: (
     source: string | Buffer,
     caption?: string,
@@ -166,8 +166,8 @@ export interface CommandHelpers {
   ) => Promise<void>;
   sticker: (sticker: Buffer) => Promise<void>;
   voice: (audio: Buffer, waveform: Uint8Array, seconds: number) => Promise<void>;
-  sonic: any;
-  msg: any;
+  sonic: WhatsAppSocket;
+  msg: WhatsAppMessage;
 }
 
 export interface CommandMetadata {
@@ -185,19 +185,19 @@ export interface MiddlewareContext {
   args: string[];
   command: Command;
   user: string;
-  message: any;
+  message: WhatsAppMessage;
   correlationId: string;
   startTime: number;
-  data: Map<string, any>;
+  data: Map<string, unknown>;
   stopped: boolean;
-  result: any;
+  result: unknown;
 }
 
 export type MiddlewareFunction = (context: MiddlewareContext) => Promise<void>;
 
 export interface CacheEntry {
   key: string;
-  value: any;
+  value: unknown;
   createdAt: number;
   ttl: number | null;
   accessCount: number;
@@ -232,7 +232,7 @@ export interface UserSession {
   lastAccessed: number;
   accessCount: number;
   permissions: Set<string>;
-  metadata: Map<string, any>;
+  metadata: Map<string, unknown>;
   groupMemberships: Set<string>;
   adminGroups: Set<string>;
 }
@@ -262,29 +262,8 @@ export interface CooldownResult {
   action: 'warn' | 'react' | 'ignore' | 'none';
 }
 
-export interface WhatsAppMessage {
-  key: {
-    remoteJid?: string | null;
-    id: string;
-    participant?: string;
-    participantAlt?: string;
-    remoteJidAlt?: string;
-  };
-  message?: any;
-  messageTimestamp?: number;
-  pushName?: string;
-}
-
-export interface WhatsAppSocket {
-  sendMessage: (jid: string, content: any, options?: any) => Promise<any>;
-  ev: any;
-  authState: {
-    creds: any;
-  };
-}
-
 export interface JIDUtils {
-  decode: (rawJid: string) => any;
+  decode: (rawJid: string) => unknown;
   encode: (user: string, server: string, device?: string, agent?: string) => string;
   toUser: (num: string) => string;
   fromUser: (jidStr: string) => string;
@@ -296,7 +275,7 @@ export interface JIDUtils {
   isBot: (jidStr: string) => boolean;
   isMetaAI: (jidStr: string) => boolean;
   getSender: (msg: WhatsAppMessage) => string;
-  getParticipantNumber: (participant: any) => string;
+  getParticipantNumber: (participant: unknown) => string;
   normalize: (jidStr: string) => string;
 }
 
@@ -308,8 +287,18 @@ export interface SendUtils {
     text: string,
     mentions: string[],
   ) => Promise<void>;
-  edit: (sonic: WhatsAppSocket, msg: WhatsAppMessage, key: any, text: string) => Promise<void>;
-  react: (sonic: WhatsAppSocket, msg: WhatsAppMessage, emoji: string, key?: any) => Promise<void>;
+  edit: (
+    sonic: WhatsAppSocket,
+    msg: WhatsAppMessage,
+    key: import('baileys').WAMessageKey,
+    text: string,
+  ) => Promise<void>;
+  react: (
+    sonic: WhatsAppSocket,
+    msg: WhatsAppMessage,
+    emoji: string,
+    key?: import('baileys').WAMessageKey,
+  ) => Promise<void>;
   image: (
     sonic: WhatsAppSocket,
     msg: WhatsAppMessage,
@@ -329,18 +318,18 @@ export interface SendUtils {
 
 export interface EventData {
   name: string;
-  data: any;
+  data: unknown;
   timestamp: number;
   correlationId: string;
   source: string;
 }
 
 export interface EventFilter {
-  [key: string]: any;
+  [key: string]: unknown;
 }
 
 export interface LogData {
-  [key: string]: any;
+  [key: string]: unknown;
   correlationId?: string;
 }
 
@@ -381,7 +370,7 @@ export interface HealthCheckResult {
   status: 'pass' | 'fail' | 'warn';
   duration?: number;
   message?: string;
-  details?: Record<string, any>;
+  details?: Record<string, unknown>;
 }
 
 export interface SystemMetrics {
@@ -453,7 +442,7 @@ export interface ValidationRule {
   enum?: string[];
   min?: number;
   max?: number;
-  default?: any;
+  default?: unknown;
 }
 
 export interface ValidationSchema {
@@ -463,7 +452,7 @@ export interface ValidationSchema {
 export interface ValidationResult {
   valid: boolean;
   errors: ValidationError[];
-  data?: any;
+  data?: unknown;
 }
 
 export interface ServiceHealth {
@@ -475,8 +464,8 @@ export interface ServiceHealth {
 }
 
 export interface ServiceRegistry {
-  register: (name: string, service: any) => void;
-  get: (name: string) => any;
+  register: (name: string, service: unknown) => void;
+  get: (name: string) => unknown;
   list: () => string[];
   health: () => Promise<ServiceHealth[]>;
 }
@@ -484,7 +473,7 @@ export interface ServiceRegistry {
 export interface RateLimitConfig {
   windowMs: number;
   maxRequests: number;
-  keyGenerator?: (context: any) => string;
+  keyGenerator?: (context: unknown) => string;
   skipSuccessfulRequests?: boolean;
   skipFailedRequests?: boolean;
 }
@@ -501,7 +490,7 @@ export interface AuditLog {
   userId: string;
   action: string;
   resource: string;
-  details: Record<string, any>;
+  details: Record<string, unknown>;
   timestamp: number;
   ipAddress?: string;
   userAgent?: string;
@@ -509,13 +498,13 @@ export interface AuditLog {
   errorMessage?: string;
 }
 
-export interface APIResponse<T = any> {
+export interface APIResponse<T = unknown> {
   success: boolean;
   data?: T;
   error?: {
     code: string;
     message: string;
-    details?: any;
+    details?: unknown;
   };
   metadata?: {
     pagination?: {
@@ -533,17 +522,22 @@ export interface APIRequest {
   method: 'GET' | 'POST' | 'PUT' | 'DELETE' | 'PATCH';
   path: string;
   headers?: Record<string, string>;
-  body?: any;
+  body?: unknown;
   params?: Record<string, string>;
   query?: Record<string, string>;
 }
 
 export type Timer = {
-  end: (success?: boolean, data?: any) => number;
+  end: (success?: boolean, data?: unknown) => number;
 };
 
-export type EventHandler<T = any> = (data: T) => void | Promise<void>;
+export type EventHandler<T = unknown> = (data: T) => void | Promise<void>;
 
-export type AsyncFunction<T = any> = (...args: any[]) => Promise<T>;
+export type AsyncFunction<T = unknown, TArgs extends unknown[] = never[]> = (
+  ...args: TArgs
+) => Promise<T>;
 
-export type SyncFunction<T = any> = (...args: any[]) => T;
+export type SyncFunction<T = unknown, TArgs extends unknown[] = never[]> = (...args: TArgs) => T;
+export type WhatsAppMessage = import('baileys').WAMessage;
+
+export type WhatsAppSocket = import('baileys').WASocket;

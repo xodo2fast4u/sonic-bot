@@ -35,6 +35,7 @@ export default {
       msg,
       `🎰 *SONIC SLOTS*\n\n~[ ❔ | ❔ | ❔ ]~\n\n🎰 The reels are spinning...`,
     );
+    if (!spinningMessage) return;
     const slots = ['🍎', '🍊', '🍋', '🍇', '🍒', '💎', '7️⃣'];
     const result = [
       slots[random(0, slots.length - 1)],

@@ -26,8 +26,8 @@ module.exports = {
       statements: 30,
     },
   },
-  setupFiles: ['./tests/setup-env.cjs'],
-  setupFilesAfterEnv: ['./tests/setup.js'],
+  setupFiles: ['<rootDir>/tests/setup-env.cjs'],
+  setupFilesAfterEnv: ['<rootDir>/tests/setup.js'],
   moduleNameMapper: {
     '^@/(.*)$': '<rootDir>/src/$1',
     '^@core/(.*)$': '<rootDir>/src/core/$1',

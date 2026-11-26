@@ -61,7 +61,7 @@ describe('Combat and RPG Commands & DB Operations', () => {
 
     setEquippedItem(userId, null);
     char = getCharacter(userId);
-    expect(char.equipped_item).toBeNull();
+    expect(char.equipped_item).toBeUndefined();
   });
 
   test('equip and unequip armour updates equipped_armour slot', () => {
@@ -73,7 +73,7 @@ describe('Combat and RPG Commands & DB Operations', () => {
 
     setEquippedArmour(userId, null);
     char = getCharacter(userId);
-    expect(char.equipped_armour).toBeNull();
+    expect(char.equipped_armour).toBeUndefined();
   });
 
   test('toggleLevelUpSetting toggles between 1 and 0', () => {
@@ -141,7 +141,7 @@ describe('Combat and RPG Commands & DB Operations', () => {
     await unequipCommand.run({ text, sonic: {}, msg }, ['weapon']);
     expect(text).toHaveBeenCalledWith(expect.stringContaining('GEAR REMOVED'));
     const char = getCharacter(userId);
-    expect(char.equipped_item).toBeNull();
+    expect(char.equipped_item).toBeUndefined();
   });
 
   test('unequip all clears both weapon and armour slots', async () => {
@@ -159,8 +159,8 @@ describe('Combat and RPG Commands & DB Operations', () => {
     await unequipCommand.run({ text, sonic: {}, msg }, ['all']);
     expect(text).toHaveBeenCalledWith(expect.stringContaining('GEAR REMOVED'));
     const char = getCharacter(userId);
-    expect(char.equipped_item).toBeNull();
-    expect(char.equipped_armour).toBeNull();
+    expect(char.equipped_item).toBeUndefined();
+    expect(char.equipped_armour).toBeUndefined();
   });
 
   test('train command rejects HP training attempts', async () => {

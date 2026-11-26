@@ -20,6 +20,7 @@ export default {
           return text(`${e.warn} Use: newslettermanage create <name> | <description>`);
 
         const [name, description] = input.split('|').map((part) => part.trim());
+        if (!name) return text(`${e.warn} Provide a newsletter name.`);
         const metadata = await sonic.newsletterCreate(name, description || '');
         return text(`${e.check} Newsletter created!\nName: ${metadata.name}\nID: ${metadata.id}`);
       }
@@ -32,6 +33,7 @@ export default {
           return text(`${e.warn} Use: newslettermanage update <jid> <name|description> | <value>`);
 
         const [field, value] = input.split('|').map((part) => part.trim());
+        if (!field || !value) return text(`${e.warn} Provide a field and its value.`);
         if (field === 'name') {
           await sonic.newsletterUpdateName(jid, value);
           return text(`${e.check} Name updated.`);
@@ -78,6 +80,8 @@ export default {
         const type = args[1]?.toLowerCase();
         const key = args[2];
         if (!type || !key) return text(`${e.warn} Use: newslettermanage meta <invite|jid> <key>`);
+        if (type !== 'invite' && type !== 'jid')
+          return text(`${e.warn} Metadata type must be invite or jid.`);
         const metadata = await sonic.newsletterMetadata(type, key);
         return text(
           `${e.check} Newsletter metadata:\nName: ${metadata?.name || 'Unknown'}\nID: ${metadata?.id || 'Unknown'}\nSubscribers: ${metadata?.subscribers ?? 'Unknown'}`,

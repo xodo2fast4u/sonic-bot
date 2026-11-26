@@ -5,10 +5,23 @@ import { getErrorMessage } from '../utils/error-message.js';
 
 /**
  * @typedef {import('../../types/index.js').CacheOptions} CacheOptions
+ * @typedef {{ value: unknown, ttl: number|null, createdAt: number }} SerializedCacheEntry
+ * @typedef {{info: (message: unknown, ...args: unknown[]) => void, debug: (message: unknown, ...args: unknown[]) => void,
+ *   error: (message: unknown, ...args: unknown[]) => void}} CacheLogger
  */
 
+/** @param {unknown} value @returns {value is SerializedCacheEntry} */
+const isSerializedCacheEntry = (value) =>
+  typeof value === 'object' &&
+  value !== null &&
+  'value' in value &&
+  'ttl' in value &&
+  (typeof value.ttl === 'number' || value.ttl === null) &&
+  'createdAt' in value &&
+  typeof value.createdAt === 'number';
+
 class CacheEntry {
-  /** @param {any} key @param {any} value @param {number|null} [ttl] */
+  /** @param {string} key @param {unknown} value @param {number|null} [ttl] */
   constructor(key, value, ttl = null) {
     this.key = key;
     this.value = value;
@@ -54,6 +67,7 @@ export class CacheManager extends EventEmitter {
       ...options,
     };
 
+    /** @type {Map<string, CacheEntry>} */
     this.cache = new Map();
     this.stats = {
       hits: 0,
@@ -64,7 +78,7 @@ export class CacheManager extends EventEmitter {
       expirations: 0,
     };
 
-    /** @type {any|null} */
+    /** @type {CacheLogger|null} */
     this.logger = null;
     this.initialized = false;
     /** @type {ReturnType<typeof setInterval>|null} */
@@ -77,14 +91,19 @@ export class CacheManager extends EventEmitter {
     this.startCleanupTimer();
 
     this.initialized = true;
-    this.logger.info('Cache manager initialized', {
+    this.getLogger().info('Cache manager initialized', {
       maxSize: this.options.maxSize,
       defaultTTL: this.options.defaultTTL,
       cleanupInterval: this.options.cleanupInterval,
     });
   }
 
-  /** @param {any} key @param {any} value @param {number|null} [ttl] */
+  getLogger() {
+    if (!this.logger) throw new CacheError('Cache logger is not initialized');
+    return this.logger;
+  }
+
+  /** @param {string} key @param {unknown} value @param {number|null} [ttl] */
   async set(key, value, ttl = null) {
     if (!this.initialized) {
       throw new CacheError('Cache manager not initialized');
@@ -101,16 +120,16 @@ export class CacheManager extends EventEmitter {
       this.stats.sets++;
 
       this.emit('set', { key, ttl: entry.ttl });
-      this.logger.debug('Cache set', { key, ttl: entry.ttl });
+      this.getLogger().debug('Cache set', { key, ttl: entry.ttl });
 
       return true;
     } catch (error) {
-      this.logger.error('Cache set failed', { key, error: getErrorMessage(error) });
+      this.getLogger().error('Cache set failed', { key, error: getErrorMessage(error) });
       throw new CacheError(`Failed to set cache key ${key}: ${getErrorMessage(error)}`, key);
     }
   }
 
-  /** @param {any} key */
+  /** @param {string} key */
   async get(key) {
     if (!this.initialized) {
       throw new CacheError('Cache manager not initialized');
@@ -137,12 +156,12 @@ export class CacheManager extends EventEmitter {
 
       return entry.access();
     } catch (error) {
-      this.logger.error('Cache get failed', { key, error: getErrorMessage(error) });
+      this.getLogger().error('Cache get failed', { key, error: getErrorMessage(error) });
       throw new CacheError(`Failed to get cache key ${key}: ${getErrorMessage(error)}`, key);
     }
   }
 
-  /** @param {any} key */
+  /** @param {string} key */
   async has(key) {
     const entry = this.cache.get(key);
 
@@ -157,14 +176,14 @@ export class CacheManager extends EventEmitter {
     return true;
   }
 
-  /** @param {any} key */
+  /** @param {string} key */
   async delete(key) {
     const deleted = this.cache.delete(key);
 
     if (deleted) {
       this.stats.deletes++;
       this.emit('delete', { key });
-      this.logger.debug('Cache delete', { key });
+      this.getLogger().debug('Cache delete', { key });
     }
 
     return deleted;
@@ -174,12 +193,13 @@ export class CacheManager extends EventEmitter {
     const size = this.cache.size;
     this.cache.clear();
 
-    this.logger.info('Cache cleared', { entries: size });
+    this.getLogger().info('Cache cleared', { entries: size });
     this.emit('clear', { entries: size });
   }
 
-  /** @param {any[]} keys */
+  /** @param {string[]} keys */
   async mget(keys) {
+    /** @type {Map<string, unknown>} */
     const results = new Map();
 
     for (const key of keys) {
@@ -192,8 +212,9 @@ export class CacheManager extends EventEmitter {
     return results;
   }
 
-  /** @param {Iterable<[any, any]>} entries @param {number|null} [ttl] */
+  /** @param {Iterable<[string, unknown]>} entries @param {number|null} [ttl] */
   async mset(entries, ttl = null) {
+    /** @type {Map<string, boolean>} */
     const results = new Map();
 
     for (const [key, value] of entries) {
@@ -202,14 +223,14 @@ export class CacheManager extends EventEmitter {
         results.set(key, true);
       } catch (error) {
         results.set(key, false);
-        this.logger.debug('Cache mset entry failed', { key, error: getErrorMessage(error) });
+        this.getLogger().debug('Cache mset entry failed', { key, error: getErrorMessage(error) });
       }
     }
 
     return results;
   }
 
-  /** @param {any} key @param {() => Promise<any>} factory @param {number|null} [ttl] */
+  /** @param {string} key @param {() => Promise<unknown>} factory @param {number|null} [ttl] */
   async getOrSet(key, factory, ttl = null) {
     let value = await this.get(key);
 
@@ -221,17 +242,21 @@ export class CacheManager extends EventEmitter {
     return value;
   }
 
-  /** @param {any} key @param {number} [amount] */
+  /** @param {string} key @param {number} [amount] */
   async increment(key, amount = 1) {
     const current = (await this.get(key)) || 0;
+    if (typeof current !== 'number')
+      throw new CacheError(`Cache value for ${key} is not numeric`, key);
     const newValue = current + amount;
     await this.set(key, newValue);
     return newValue;
   }
 
-  /** @param {any} key @param {number} [amount] */
+  /** @param {string} key @param {number} [amount] */
   async decrement(key, amount = 1) {
     const current = (await this.get(key)) || 0;
+    if (typeof current !== 'number')
+      throw new CacheError(`Cache value for ${key} is not numeric`, key);
     const newValue = current - amount;
     await this.set(key, newValue);
     return newValue;
@@ -282,7 +307,7 @@ export class CacheManager extends EventEmitter {
       this.cache.delete(lruKey);
       this.stats.evictions++;
       this.emit('evicted', { key: lruKey });
-      this.logger.debug('Cache LRU eviction', { key: lruKey });
+      this.getLogger().debug('Cache LRU eviction', { key: lruKey });
     }
   }
 
@@ -302,7 +327,7 @@ export class CacheManager extends EventEmitter {
     }
 
     if (expiredKeys.length > 0) {
-      this.logger.debug('Cache cleanup', { expired: expiredKeys.length, now });
+      this.getLogger().debug('Cache cleanup', { expired: expiredKeys.length, now });
       this.emit('cleanup', { expired: expiredKeys.length, now });
     }
 
@@ -346,8 +371,8 @@ export class CacheManager extends EventEmitter {
   getEntryStats() {
     const entries = [];
 
-    for (const [key, entry] of this.cache) {
-      entries.push({ key, ...entry.getStats() });
+    for (const entry of this.cache.values()) {
+      entries.push(entry.getStats());
     }
 
     return entries.sort((a, b) => b.accessCount - a.accessCount);
@@ -392,11 +417,11 @@ export class CacheManager extends EventEmitter {
       expirations: 0,
     };
 
-    this.logger.info('Cache statistics reset');
+    this.getLogger().info('Cache statistics reset');
   }
 
   async export() {
-    /** @type {Record<string, any>} */
+    /** @type {Record<string, unknown>} */
     const data = {};
 
     for (const [key, entry] of this.cache) {
@@ -412,11 +437,15 @@ export class CacheManager extends EventEmitter {
     return data;
   }
 
-  /** @param {Record<string, any>} data */
+  /** @param {Record<string, unknown>} data */
   async import(data) {
     await this.clear();
 
     for (const [key, entryData] of Object.entries(data)) {
+      if (!isSerializedCacheEntry(entryData)) {
+        throw new CacheError(`Invalid cache entry for key ${key}`);
+      }
+
       const entry = new CacheEntry(key, entryData.value, entryData.ttl);
       entry.createdAt = entryData.createdAt;
 
@@ -425,7 +454,7 @@ export class CacheManager extends EventEmitter {
       }
     }
 
-    this.logger.info('Cache imported', { entries: Object.keys(data).length });
+    this.getLogger().info('Cache imported', { entries: Object.keys(data).length });
   }
 
   async destroy() {
@@ -434,7 +463,7 @@ export class CacheManager extends EventEmitter {
     this.removeAllListeners();
     this.initialized = false;
 
-    this.logger.info('Cache manager destroyed');
+    this.getLogger().info('Cache manager destroyed');
   }
 }
 

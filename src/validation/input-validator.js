@@ -18,8 +18,8 @@ import { ValidationError } from '../core/errors.js';
  *   unique?: boolean,
  *   properties?: Record<string, FieldRules>,
  *   additionalProperties?: boolean,
- *   validate?: (value: any, field: string, context: Record<string, any>) => boolean|string,
- *   when?: Record<string, any>|((context: Record<string, any>) => boolean),
+ *   validate?: (value: unknown, field: string, context: Record<string, unknown>) => boolean|string,
+ *   when?: Record<string, unknown>|((context: Record<string, unknown>) => boolean),
  *   then?: FieldRules,
  *   else?: FieldRules,
  *   noWhitespace?: boolean,
@@ -31,18 +31,35 @@ import { ValidationError } from '../core/errors.js';
  *   ceil?: boolean,
  *   items?: FieldRules[],
  *   itemSchema?: FieldRules,
- *   default?: any,
+ *   default?: unknown,
  * }} FieldRules
  * @typedef {Record<string, FieldRules>} Schema
- * @typedef {{valid: boolean, errors: string[], data: Record<string, any>}} ValidationResult
- * @typedef {{strict?: boolean, context?: Record<string, any>, sanitize?: boolean, sanitizeOptions?: Record<string, any>}} ValidateOptions
+ * @typedef {{valid: boolean, errors: string[], data: Record<string, unknown>}} ValidationResult
+ * @typedef {{strict?: boolean, context?: Record<string, unknown>, sanitize?: boolean, sanitizeOptions?: Record<string, unknown>}} ValidateOptions
+ * @typedef {{
+ *   args?: string[],
+ *   helpers: { text: (message: string) => unknown },
+ *   stop: () => void
+ * } & Record<string, unknown>} ValidationMiddlewareContext
+ * @typedef {{ debug: (message: string) => void }} ValidatorLogger
  */
+
+/**
+ * @param {ValidatorLogger|null} logger
+ * @returns {ValidatorLogger}
+ */
+function requireLogger(logger) {
+  if (!logger) {
+    throw new Error('Input validator logger is not initialized');
+  }
+  return logger;
+}
 
 export class InputValidator {
   constructor() {
-    /** @type {any} */
+    /** @type {ValidatorLogger|null} */
     this.logger = null;
-    /** @type {any} */
+    /** @type {unknown} */
     this.configManager = null;
     /** @type {Map<string, Schema>} */
     this.schemas = new Map();
@@ -57,11 +74,11 @@ export class InputValidator {
   /** @param {string} name @param {Schema} schema */
   registerSchema(name, schema) {
     this.schemas.set(name, schema);
-    this.logger.debug(`Validation schema registered: ${name}`);
+    requireLogger(this.logger).debug(`Validation schema registered: ${name}`);
   }
 
-  /** @param {Record<string, any>} input @param {string} schemaName @param {ValidateOptions} [options]
-   * @returns {Record<string, any>}
+  /** @param {Record<string, unknown>} input @param {string} schemaName @param {ValidateOptions} [options]
+   * @returns {Record<string, unknown>}
    */
   validate(input, schemaName, options = {}) {
     const schema = this.schemas.get(schemaName);
@@ -79,13 +96,13 @@ export class InputValidator {
     return result.data;
   }
 
-  /** @param {Record<string, any>} input @param {Schema} schema @param {boolean} [strict] @param {Record<string, any>} [context]
+  /** @param {Record<string, unknown>} input @param {Schema} schema @param {boolean} [strict] @param {Record<string, unknown>} [context]
    * @returns {ValidationResult}
    */
   validateAgainstSchema(input, schema, strict = true, context = {}) {
     /** @type {string[]} */
     const errors = [];
-    /** @type {Record<string, any>} */
+    /** @type {Record<string, unknown>} */
     const data = {};
 
     for (const [field, rules] of Object.entries(schema)) {
@@ -115,7 +132,7 @@ export class InputValidator {
     };
   }
 
-  /** @param {string} field @param {any} value @param {FieldRules} rules @param {Record<string, any>} [context]
+  /** @param {string} field @param {unknown} value @param {FieldRules} rules @param {Record<string, unknown>} [context]
    * @returns {string[]}
    */
   validateField(field, value, rules, context) {
@@ -197,9 +214,10 @@ export class InputValidator {
     }
 
     if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
+      const objectValue = /** @type {Record<string, unknown>} */ (value);
       if (rules.properties) {
         for (const [subField, subRules] of Object.entries(rules.properties)) {
-          const subValue = value[subField];
+          const subValue = objectValue[subField];
           /** @type {string[]} */
           const subErrors = this.validateField(`${field}.${subField}`, subValue, subRules, context);
 
@@ -227,8 +245,8 @@ export class InputValidator {
         if (customResult !== true) {
           errors.push(customResult || 'custom validation failed');
         }
-      } catch (/** @type {any} */ error) {
-        errors.push(`validation error: ${error.message}`);
+      } catch (error) {
+        errors.push(`validation error: ${error instanceof Error ? error.message : String(error)}`);
       }
     }
 
@@ -248,7 +266,7 @@ export class InputValidator {
     return errors;
   }
 
-  /** @param {string} field @param {any} value @param {string} expectedType */
+  /** @param {string} field @param {unknown} value @param {string} expectedType */
   validateType(field, value, expectedType) {
     const actualType = Array.isArray(value) ? 'array' : typeof value;
 
@@ -259,7 +277,7 @@ export class InputValidator {
     return null;
   }
 
-  /** @param {any} value @param {FieldRules} rules @returns {any} */
+  /** @param {unknown} value @param {FieldRules} rules @returns {unknown} */
   processValue(value, rules) {
     if (typeof value === 'string') {
       if (rules.lowercase) {
@@ -291,14 +309,19 @@ export class InputValidator {
 
     return value;
   }
-  /** @param {Record<string, any>|((context: Record<string, any>) => boolean)} condition @param {Record<string, any>} context @returns {boolean} */
+  /** @param {Record<string, unknown>|((context: Record<string, unknown>) => boolean)} condition @param {Record<string, unknown>} context @returns {boolean} */
   evaluateCondition(condition, context) {
     if (typeof condition === 'function') {
       return condition(context);
     }
 
     if (typeof condition === 'object') {
-      const { field, operator, value } = condition;
+      const field = condition['field'];
+      const operator = condition['operator'];
+      const value = condition['value'];
+      if (typeof field !== 'string' || typeof operator !== 'string') {
+        return false;
+      }
       const contextValue = this.getNestedValue(context, field);
 
       switch (operator) {
@@ -311,13 +334,25 @@ export class InputValidator {
         case '!==':
           return contextValue !== value;
         case '>':
-          return contextValue > value;
+          return typeof contextValue === 'number' && typeof value === 'number'
+            ? contextValue > value
+            : typeof contextValue === 'string' && typeof value === 'string' && contextValue > value;
         case '>=':
-          return contextValue >= value;
+          return typeof contextValue === 'number' && typeof value === 'number'
+            ? contextValue >= value
+            : typeof contextValue === 'string' &&
+                typeof value === 'string' &&
+                contextValue >= value;
         case '<':
-          return contextValue < value;
+          return typeof contextValue === 'number' && typeof value === 'number'
+            ? contextValue < value
+            : typeof contextValue === 'string' && typeof value === 'string' && contextValue < value;
         case '<=':
-          return contextValue <= value;
+          return typeof contextValue === 'number' && typeof value === 'number'
+            ? contextValue <= value
+            : typeof contextValue === 'string' &&
+                typeof value === 'string' &&
+                contextValue <= value;
         case 'in':
           return Array.isArray(value) && value.includes(contextValue);
         case 'not_in':
@@ -330,14 +365,18 @@ export class InputValidator {
     return false;
   }
 
-  /** @param {Record<string, any>} obj @param {string} path @returns {any} */
+  /** @param {Record<string, unknown>} obj @param {string} path @returns {unknown} */
   getNestedValue(obj, path) {
     return path.split('.').reduce((current, key) => {
-      return current && current[key] !== undefined ? current[key] : undefined;
-    }, obj);
+      if (current === null || typeof current !== 'object' || Array.isArray(current)) {
+        return undefined;
+      }
+      const value = /** @type {Record<string, unknown>} */ (current)[key];
+      return value;
+    }, /** @type {unknown} */ (obj));
   }
 
-  /** @param {string} userId @param {ValidateOptions} [options] @returns {Record<string, any>} */
+  /** @param {string} userId @param {ValidateOptions} [options] @returns {Record<string, unknown>} */
   validateUserId(userId, options = {}) {
     const schema = {
       userId: {
@@ -354,7 +393,7 @@ export class InputValidator {
     return this.validate({ userId }, 'userId', options);
   }
 
-  /** @param {any[]} args @param {FieldRules} schema @param {ValidateOptions} [options] @returns {ValidationResult} */
+  /** @param {unknown[]} args @param {FieldRules} schema @param {ValidateOptions} [options] @returns {ValidationResult} */
   validateCommandArgs(args, schema, options = {}) {
     const validationSchema = {
       args: {
@@ -381,7 +420,7 @@ export class InputValidator {
 
     /** @type {string[]} */
     const itemErrors = [];
-    /** @type {any[]} */
+    /** @type {unknown[]} */
     const validatedArgs = [];
 
     for (let i = 0; i < args.length; i++) {
@@ -421,7 +460,7 @@ export class InputValidator {
     };
   }
 
-  /** @param {number} amount @param {{min?: number, max?: number, allowZero?: boolean} & ValidateOptions} [options] @returns {Record<string, any>} */
+  /** @param {number} amount @param {{min?: number, max?: number, allowZero?: boolean} & ValidateOptions} [options] @returns {Record<string, unknown>} */
   validateAmount(amount, options = {}) {
     const { min = 0, max = 1000000, allowZero = true } = options;
 
@@ -440,7 +479,7 @@ export class InputValidator {
     return this.validate({ amount }, 'amount', options);
   }
 
-  /** @param {Record<string, any>} pagination @param {ValidateOptions} [options] @returns {Record<string, any>} */
+  /** @param {Record<string, unknown>} pagination @param {ValidateOptions} [options] @returns {Record<string, unknown>} */
   validatePagination(pagination, options = {}) {
     /** @type {Schema} */
     const schema = {
@@ -469,7 +508,7 @@ export class InputValidator {
     return this.validate(pagination, 'pagination', options);
   }
 
-  /** @param {Record<string, any>} filter @param {ValidateOptions} [options] @returns {Record<string, any>} */
+  /** @param {Record<string, unknown>} filter @param {ValidateOptions} [options] @returns {Record<string, unknown>} */
   validateFilter(filter, options = {}) {
     /** @type {Schema} */
     const schema = {
@@ -504,7 +543,7 @@ export class InputValidator {
     return this.validate(filter, 'filter', options);
   }
 
-  /** @param {string} message @param {{maxLength?: number, allowEmpty?: boolean} & ValidateOptions} [options] @returns {Record<string, any>} */
+  /** @param {string} message @param {{maxLength?: number, allowEmpty?: boolean} & ValidateOptions} [options] @returns {Record<string, unknown>} */
   validateMessage(message, options = {}) {
     const { maxLength = 4096, allowEmpty = false } = options;
 
@@ -522,7 +561,7 @@ export class InputValidator {
     return this.validate({ message }, 'message', options);
   }
 
-  /** @param {string} jid @param {{type?: 'user'|'group'|'broadcast'|'any'} & ValidateOptions} [options] @returns {Record<string, any>} */
+  /** @param {string} jid @param {{type?: 'user'|'group'|'broadcast'|'any'} & ValidateOptions} [options] @returns {Record<string, unknown>} */
   validateJID(jid, options = {}) {
     const { type = 'any' } = options;
 
@@ -565,7 +604,7 @@ export class InputValidator {
     return this.validate({ jid }, 'jid', options);
   }
 
-  /** @param {Record<string, any>} config @param {string} schemaName @param {ValidateOptions} [options] @returns {Record<string, any>} */
+  /** @param {Record<string, unknown>} config @param {string} schemaName @param {ValidateOptions} [options] @returns {Record<string, unknown>} */
   validateConfig(config, schemaName, options = {}) {
     const schema = this.schemas.get(schemaName);
     if (!schema) {
@@ -624,7 +663,7 @@ export class InputValidator {
     return sanitized;
   }
 
-  /** @param {Record<string, any>} input @param {string} schemaName @param {ValidateOptions} [options] @returns {any} */
+  /** @param {Record<string, unknown>} input @param {string} schemaName @param {ValidateOptions} [options] @returns {unknown} */
   validateAndSanitizeInput(input, schemaName, options = {}) {
     const { sanitize = true, sanitizeOptions = {}, strict = true, context = {} } = options;
 
@@ -639,7 +678,7 @@ export class InputValidator {
       throw new ValidationError('input', input, result.errors.join(', '));
     }
 
-    /** @type {Record<string, any>} */
+    /** @type {Record<string, unknown>} */
     const data = { ...result.data };
 
     if (sanitize) {
@@ -666,23 +705,32 @@ export class InputValidator {
     return this.schemas.delete(name);
   }
 
-  /** @param {string} schemaName @param {ValidateOptions} [options] @returns {(context: Record<string, any>) => Record<string, any>} */
+  /** @param {string} schemaName @param {ValidateOptions} [options] @returns {(context: ValidationMiddlewareContext) => ValidationMiddlewareContext} */
   createValidationMiddleware(schemaName, options = {}) {
-    return (/** @type {Record<string, any>} */ context) => {
+    return (/** @type {ValidationMiddlewareContext} */ context) => {
       try {
         const schema = this.getSchema(schemaName);
-        if (context['args'] && context['args'].length > 0 && schema) {
-          context['args'] = this.validateCommandArgs(
-            context['args'],
+        if (context.args && context.args.length > 0 && schema) {
+          const validatedArgs = this.validateCommandArgs(
+            context.args,
             /** @type {FieldRules} */ (/** @type {unknown} */ (schema)),
             options,
           ).data['args'];
+          if (
+            !Array.isArray(validatedArgs) ||
+            !validatedArgs.every((argument) => typeof argument === 'string')
+          ) {
+            throw new Error('Validated command arguments must remain a string array');
+          }
+          context.args = validatedArgs;
         }
 
         return context;
-      } catch (/** @type {any} */ error) {
-        context['helpers'].text(`❌ Validation error: ${error.message}`);
-        context['stop']();
+      } catch (error) {
+        context.helpers.text(
+          `❌ Validation error: ${error instanceof Error ? error.message : String(error)}`,
+        );
+        context.stop();
         return context;
       }
     };

@@ -16,6 +16,8 @@ export default {
         const jidArg = parseJid(args[1]);
         const type = args[2] || 'preview';
         if (!jidArg) return text(`${e.warn} Provide JID.`);
+        if (type !== 'image' && type !== 'preview')
+          return text(`${e.warn} Picture type must be image or preview.`);
         const result = await sonic.profilePictureUrl(jidArg, type);
         return text(`${e.check} Profile picture URL: ${result}`);
       }

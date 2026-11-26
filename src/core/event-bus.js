@@ -2,22 +2,49 @@ import { EventEmitter } from 'events';
 import { container } from './container.js';
 import { getErrorMessage } from '../utils/error-message.js';
 
+/**
+ * @typedef {{
+ *   debug: (message: string, data?: Record<string, unknown>) => void,
+ *   error: (message: string, data?: Record<string, unknown>) => void,
+ *   info: (message: string, data?: Record<string, unknown>) => void
+ * }} EventBusLogger
+ */
+
+/**
+ * @param {unknown} value
+ * @returns {value is Record<string, unknown>}
+ */
+function isRecord(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+/**
+ * @param {EventBusLogger|null} logger
+ * @returns {EventBusLogger}
+ */
+function requireLogger(logger) {
+  if (!logger) {
+    throw new Error('Event bus logger is not initialized');
+  }
+  return logger;
+}
+
 export class EventBus extends EventEmitter {
   constructor() {
     super();
     this.setMaxListeners(100);
-    /** @type {Array<(eventData: any) => void | Promise<void>>} */
+    /** @type {Array<(eventData: unknown) => void | Promise<void>>} */
     this.middleware = [];
-    /** @type {any|null} */
+    /** @type {EventBusLogger|null} */
     this.logger = null;
   }
 
   async initialize() {
     this.logger = container.resolve('logger');
-    this.logger.info('EventBus initialized');
+    requireLogger(this.logger).info('EventBus initialized');
   }
 
-  /** @param {(eventData: any) => void | Promise<void>} middleware */
+  /** @param {(eventData: unknown) => void | Promise<void>} middleware */
   use(middleware) {
     this.middleware.push(middleware);
     return this;
@@ -25,7 +52,7 @@ export class EventBus extends EventEmitter {
 
   /**
    * @param {string} eventName
-   * @param {any} data
+   * @param {unknown} data
    * @param {{ correlationId?: string; source?: string }} [options]
    */
   async emitEvent(eventName, data, options = {}) {
@@ -45,12 +72,12 @@ export class EventBus extends EventEmitter {
       this.emit(eventName, eventData);
       this.emit('*', eventData);
 
-      this.logger.debug(`Event emitted: ${eventName}`, {
+      requireLogger(this.logger).debug(`Event emitted: ${eventName}`, {
         correlationId: eventData.correlationId,
         source: eventData.source,
       });
     } catch (error) {
-      this.logger.error(`Event processing failed: ${eventName}`, {
+      requireLogger(this.logger).error(`Event processing failed: ${eventName}`, {
         error: getErrorMessage(error),
       });
       this.emit('event:error', { eventName, error, eventData });
@@ -59,11 +86,11 @@ export class EventBus extends EventEmitter {
 
   /**
    * @param {string} eventName
-   * @param {(eventData: any) => void} listener
-   * @param {((eventData: any) => boolean)|null} [filter]
+   * @param {(eventData: unknown) => void} listener
+   * @param {((eventData: unknown) => boolean)|null} [filter]
    */
   subscribe(eventName, listener, filter = null) {
-    /** @param {any} eventData */
+    /** @param {unknown} eventData */
     const wrappedListener = (eventData) => {
       if (typeof filter === 'function' && !filter(eventData)) {
         return;
@@ -80,11 +107,11 @@ export class EventBus extends EventEmitter {
 
   /**
    * @param {string} eventName
-   * @param {(eventData: any) => void} listener
-   * @param {((eventData: any) => boolean)|null} [filter]
+   * @param {(eventData: unknown) => void} listener
+   * @param {((eventData: unknown) => boolean)|null} [filter]
    */
   subscribeOnce(eventName, listener, filter = null) {
-    /** @param {any} eventData */
+    /** @param {unknown} eventData */
     const wrappedListener = (eventData) => {
       if (typeof filter === 'function' && !filter(eventData)) {
         return;
@@ -95,12 +122,14 @@ export class EventBus extends EventEmitter {
     this.once(eventName, wrappedListener);
   }
 
-  /** @param {Record<string, any>} conditions */
+  /** @param {Record<string, unknown>} conditions */
   createFilter(conditions) {
-    /** @param {any} eventData */
+    /** @param {unknown} eventData */
     return (eventData) => {
+      if (!isRecord(eventData)) return false;
       return Object.entries(conditions).every(([key, value]) => {
-        return eventData[key] === value || eventData.data?.[key] === value;
+        const data = eventData['data'];
+        return eventData[key] === value || (isRecord(data) && data[key] === value);
       });
     };
   }

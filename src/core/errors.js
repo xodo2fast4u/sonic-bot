@@ -1,8 +1,18 @@
 import { v4 as uuidv4 } from 'uuid';
+import { getErrorMessage } from '../utils/error-message.js';
 
 /**
  * @typedef {import('../../types/index.js').SonicErrorContext} SonicErrorContext
+ * @typedef {{code?: string, status?: number, limit?: number, window?: number}} ExternalErrorData
+ * @typedef {{error: (message: unknown, ...args: unknown[]) => void}} ErrorLogger
+ * @typedef {{emitEvent: (event: string, payload: unknown) => Promise<void>}} ErrorEventBus
  */
+
+/** @param {unknown} value @returns {ExternalErrorData} */
+const getExternalErrorData = (value) => {
+  if (typeof value !== 'object' || value === null) return {};
+  return /** @type {ExternalErrorData} */ (value);
+};
 
 export class SonicError extends Error {
   /**
@@ -54,7 +64,7 @@ export class ConfigurationError extends SonicError {
 }
 
 export class ValidationError extends ConfigurationError {
-  /** @param {string} field @param {any} value @param {string} reason @param {SonicErrorContext} [context] */
+  /** @param {string} field @param {unknown} value @param {string} reason @param {SonicErrorContext} [context] */
   constructor(field, value, reason, context = {}) {
     super(`Validation failed for ${field}: ${reason}`, { field, value, ...context });
     this.code = 'VALIDATION_ERROR';
@@ -62,7 +72,7 @@ export class ValidationError extends ConfigurationError {
 }
 
 export class DatabaseError extends SonicError {
-  /** @param {string} message @param {any} [query] @param {SonicErrorContext} [context] */
+  /** @param {string} message @param {unknown} [query] @param {SonicErrorContext} [context] */
   constructor(message, query = null, context = {}) {
     super(message, 'DATABASE_ERROR', { query, ...context });
     this.severity = /** @type {'fatal' | 'error' | 'warn' | 'info'} */ ('error');
@@ -79,7 +89,7 @@ export class ConnectionError extends DatabaseError {
 }
 
 export class QueryError extends DatabaseError {
-  /** @param {string} message @param {any} query @param {any[]} [params] @param {SonicErrorContext} [context] */
+  /** @param {string} message @param {unknown} query @param {unknown[]} [params] @param {SonicErrorContext} [context] */
   constructor(message, query, params = [], context = {}) {
     super(message, query, { params, ...context });
     this.code = 'QUERY_ERROR';
@@ -221,36 +231,38 @@ export class UnauthorizedError extends AuthenticationError {
 }
 
 export class ErrorFactory {
-  /** @param {any} error @param {any} [query] */
+  /** @param {unknown} error @param {unknown} [query] */
   static fromDatabaseError(error, query = null) {
-    if (error.code === 'SQLITE_CONSTRAINT') {
+    const data = getExternalErrorData(error);
+    if (data.code === 'SQLITE_CONSTRAINT') {
       return new ValidationError('database', query, 'Constraint violation');
     }
-    if (error.code === 'SQLITE_BUSY') {
+    if (data.code === 'SQLITE_BUSY') {
       return new DatabaseError('Database is busy', query);
     }
-    return new DatabaseError(error.message, query);
+    return new DatabaseError(getErrorMessage(error), query);
   }
 
-  /** @param {any} error */
+  /** @param {unknown} error */
   static fromNetworkError(error) {
-    if (error.code === 'ECONNRESET' || error.code === 'ENOTFOUND') {
+    const data = getExternalErrorData(error);
+    if (data.code === 'ECONNRESET' || data.code === 'ENOTFOUND') {
       return new ConnectionLostError();
     }
-    if (error.status === 429) {
-      return new RateLimitError(error.limit, error.window);
+    if (data.status === 429 && typeof data.limit === 'number' && typeof data.window === 'number') {
+      return new RateLimitError(data.limit, data.window);
     }
-    return new NetworkError(error.message);
+    return new NetworkError(getErrorMessage(error));
   }
 
-  /** @param {any} error @param {string} correlationId */
+  /** @param {unknown} error @param {string} correlationId */
   static withCorrelation(error, correlationId) {
     if (error instanceof SonicError) {
       error.correlationId = correlationId;
       return error;
     }
 
-    const sonicError = new SonicError(error.message, 'EXTERNAL_ERROR');
+    const sonicError = new SonicError(getErrorMessage(error), 'EXTERNAL_ERROR');
     sonicError.correlationId = correlationId;
     sonicError.originalError = error;
     return sonicError;
@@ -258,7 +270,7 @@ export class ErrorFactory {
 }
 
 export class ErrorBoundary {
-  /** @param {any} logger @param {any} eventBus */
+  /** @param {ErrorLogger} logger @param {ErrorEventBus} eventBus */
   constructor(logger, eventBus) {
     this.logger = logger;
     this.eventBus = eventBus;
@@ -271,38 +283,43 @@ export class ErrorBoundary {
     };
   }
 
-  /** @param {any} error @param {SonicErrorContext} [context] */
+  /** @param {unknown} error @param {SonicErrorContext} [context] */
   async handleError(error, context = {}) {
-    const correlationId = error.correlationId || uuidv4();
+    const sonicError =
+      error instanceof SonicError
+        ? error
+        : new SonicError(getErrorMessage(error), 'EXTERNAL_ERROR');
+    if (!(error instanceof SonicError)) sonicError.originalError = error;
+    const correlationId = sonicError.correlationId || uuidv4();
 
-    this.countError(error);
+    this.countError(sonicError);
 
     this.logger.error('Error occurred', {
-      error: error.toJSON ? error.toJSON() : error,
+      error: sonicError.toJSON(),
       context,
       correlationId,
     });
 
     await this.eventBus.emitEvent('error:occurred', {
-      error,
+      error: sonicError,
       context,
       correlationId,
     });
 
-    if (this.shouldTakeAction(error)) {
-      await this.takeAction(error, context);
+    if (this.shouldTakeAction(sonicError)) {
+      await this.takeAction(sonicError, context);
     }
 
     return {
       handled: true,
       correlationId,
-      userMessage: error.getUserMessage ? error.getUserMessage() : 'An error occurred',
+      userMessage: sonicError.getUserMessage(),
     };
   }
 
-  /** @param {any} error */
+  /** @param {unknown} error */
   countError(error) {
-    const key = error.constructor.name;
+    const key = error instanceof Error ? error.constructor.name : 'ExternalError';
     const now = Date.now();
     const window = 60000;
 
@@ -318,9 +335,9 @@ export class ErrorBoundary {
     }
   }
 
-  /** @param {any} error */
+  /** @param {unknown} error */
   shouldTakeAction(error) {
-    const key = error.constructor.name;
+    const key = error instanceof Error ? error.constructor.name : 'ExternalError';
     const threshold = this.errorThresholds[key];
 
     if (!threshold) return false;
@@ -329,9 +346,9 @@ export class ErrorBoundary {
     return errors.length >= threshold;
   }
 
-  /** @param {any} error @param {SonicErrorContext} [context] */
+  /** @param {unknown} error @param {SonicErrorContext} [context] */
   async takeAction(error, context) {
-    const key = error.constructor.name;
+    const key = error instanceof Error ? error.constructor.name : 'ExternalError';
 
     switch (key) {
       case 'DatabaseError':

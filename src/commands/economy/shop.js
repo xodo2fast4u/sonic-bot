@@ -121,9 +121,10 @@ ${accessoryListing}
         return text(`${e.cross} Item not found! Use *!shop* to see available items.`);
       }
 
-      const char = getCharacter(sender, msg.pushName);
+      const char = getCharacter(sender, msg.pushName || '');
       const user = getUser(sender);
 
+      if (!char) return text(`${e.cross} Could not load your character.`);
       if (!user) return text(`${e.cross} Could not load your balance.`);
 
       if (battleItem && !char.isGod) {

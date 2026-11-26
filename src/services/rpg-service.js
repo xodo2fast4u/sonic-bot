@@ -64,6 +64,28 @@ import { isOwner } from '../utils/utils.js';
  * @property {boolean} isBoss
  * @property {string[]} deathLines
  */
+/**
+ * @typedef {Object} RPGCharacter
+ * @property {string} user_id
+ * @property {number} level
+ * @property {number} xp
+ * @property {number} hp
+ * @property {number} max_hp
+ * @property {number} attack
+ * @property {number} defense
+ * @property {number} magical_power
+ * @property {string} magical_power_name
+ * @property {string|null} [name]
+ * @property {string} [character_class]
+ * @property {string} [equipped_item]
+ * @property {string} [equipped_armour]
+ * @property {string} [equipped_accessory]
+ * @property {number} [battles_won]
+ * @property {number} [battles_lost]
+ * @property {number} [monsters_defeated]
+ * @property {number} [level_up_messages]
+ * @property {boolean} [isGod]
+ */
 
 /** @type {BattleItem[]} */
 export const BATTLE_ITEMS = [
@@ -785,14 +807,14 @@ export const getXpRequiredForNextLevel = (level) => {
   return Math.max(100, Math.floor(100 * Math.pow(level, 1.5)));
 };
 
-/** @param {string} query @returns {BattleItem | undefined} */
+/** @param {string|undefined} query @returns {BattleItem | undefined} */
 export const getBattleItem = (query) => {
   if (!query) return undefined;
   const q = query.toLowerCase().trim();
   return BATTLE_ITEMS.find((item) => item.id.toLowerCase() === q || item.name.toLowerCase() === q);
 };
 
-/** @param {string} query @returns {ArmourItem | undefined} */
+/** @param {string|undefined} query @returns {ArmourItem | undefined} */
 export const getArmourItem = (query) => {
   if (!query) return undefined;
   const q = query.toLowerCase().trim();
@@ -801,7 +823,7 @@ export const getArmourItem = (query) => {
   );
 };
 
-/** @param {string} query @returns {AccessoryItem | undefined} */
+/** @param {string|undefined} query @returns {AccessoryItem | undefined} */
 export const getAccessoryItem = (query) => {
   if (!query) return undefined;
   const q = query.toLowerCase().trim();
@@ -855,9 +877,8 @@ export const generateRandomStartingStats = () => {
 
 /**
  * Resolves character stats with godmode if user is in OWNER_NUMBER.
- * @param {any} character
+ * @param {RPGCharacter|null} character
  * @param {string} userId
- * @returns {any}
  */
 export const resolveCharacterWithGodmode = (character, userId) => {
   if (!character) return null;
@@ -900,14 +921,14 @@ export const resolveCharacterWithGodmode = (character, userId) => {
   };
 };
 
-/** @param {any} character @param {AccessoryItem|undefined} accessory @returns {number} */
+/** @param {RPGCharacter} character @param {AccessoryItem|undefined} accessory @returns {number} */
 const getEffectiveCritChance = (character, accessory) => {
   const classData = character.character_class ? CHARACTER_CLASSES[character.character_class] : null;
   const baseCrit = classData?.startingCritChance ?? 5;
   return Math.min(60, baseCrit + (accessory?.critChance ?? 0));
 };
 
-/** @param {any} character @param {AccessoryItem|undefined} accessory @returns {number} */
+/** @param {RPGCharacter} character @param {AccessoryItem|undefined} accessory @returns {number} */
 const getEffectiveCritMult = (character, accessory) => {
   void character;
   return 1.5 + (accessory?.critDamage ?? 0) / 100;
@@ -940,9 +961,8 @@ const statusDotDamage = (effect, baseDamage) => {
 /**
  * Simulates an enhanced clash between two characters.
  * Features: crits, dodge, status effects, dynamic multi-round combat.
- * @param {any} attacker
- * @param {any} defender
- * @returns {any}
+ * @param {RPGCharacter} attacker
+ * @param {RPGCharacter} defender
  */
 export const simulateCombat = (attacker, defender) => {
   if (attacker.isGod && defender.isGod) {
@@ -1156,7 +1176,9 @@ export const simulateCombat = (attacker, defender) => {
     }
   }
 
+  /** @type {RPGCharacter|undefined} */
   let winner;
+  /** @type {RPGCharacter|undefined} */
   let loser;
 
   if (hpA > 0 && hpB <= 0) {
@@ -1239,9 +1261,8 @@ export const simulateCombat = (attacker, defender) => {
 
 /**
  * Simulates PvE combat between a character and a monster/boss.
- * @param {any} character
+ * @param {RPGCharacter} character
  * @param {Monster} monster
- * @returns {any}
  */
 export const simulateMonsterCombat = (character, monster) => {
   const weapon = getBattleItem(character.equipped_item);

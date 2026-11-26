@@ -10,19 +10,21 @@ export default {
   run: async ({ sonic, msg }, args) => {
     const meta = await checkPerms(sonic, msg);
     if (!meta) return;
+    const groupJid = msg.key.remoteJid;
+    if (!groupJid) return;
 
     const filter = args.join(' ').replace(/[^0-9]/g, '');
-    let adminList = meta.participants.filter((/** @type {any} */ p) => p.admin);
+    let adminList = meta.participants.filter((participant) => participant.admin);
 
     if (filter) {
-      adminList = adminList.filter((/** @type {any} */ a) =>
-        jid.getParticipantNumber(a).includes(filter),
+      adminList = adminList.filter((participant) =>
+        jid.getParticipantNumber(participant).includes(filter),
       );
     }
 
     if (!adminList.length) {
       await sonic.sendMessage(
-        msg.key.remoteJid,
+        groupJid,
         { text: `${e.warn} No admins${filter ? ' matching that filter' : ''}.` },
         { quoted: msg },
       );
@@ -30,18 +32,20 @@ export default {
     }
 
     const text = adminList
-      .map((/** @type {any} */ a) => {
-        const icon = a.admin === 'superadmin' ? '👑' : '⭐';
-        const display = jid.getParticipantNumber(a);
+      .map((participant) => {
+        const icon = participant.admin === 'superadmin' ? '👑' : '⭐';
+        const display = jid.getParticipantNumber(participant);
         return `${icon} @${display}`;
       })
       .join('\n');
 
     await sonic.sendMessage(
-      msg.key.remoteJid,
+      groupJid,
       {
         text: `${e.admin} *ADMINS*\n${text}\n`,
-        mentions: adminList.map((/** @type {any} */ a) => a.id),
+        mentions: adminList
+          .map((participant) => participant.id)
+          .filter((id) => typeof id === 'string'),
       },
       { quoted: msg },
     );
