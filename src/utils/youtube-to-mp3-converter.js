@@ -429,7 +429,7 @@ async function getJson(url, headers = {}) {
 }
 
 export async function fetchCurrentApiKey() {
-  const apiKey = 'y2mate_3bf573e166560094af6dd7eae06709db866e5b28dfb0189b8a9f254ff8119aee';
+  const apiKey = 'yt_to_mp3_4a68681500f3a148dc8e32515353f9998b5120af9da4d8fd35d8c504bf718524';
   if (!apiKey) {
     throw new Error('apiKey is not available');
   }
