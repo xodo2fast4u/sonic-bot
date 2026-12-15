@@ -227,12 +227,12 @@ npm start
 
 Sonic reads configuration from `.env` and a built-in config module.
 
-| Variable         | Description                               | Default                                      |
-| ---------------- | ----------------------------------------- | -------------------------------------------- |
-| `SONIC_PREFIX`   | Command prefix for bot commands           | `!`                                          |
-| `OWNER_NUMBER`   | Owner number used for owner-only features | (empty, auto-filled upon successful pairing) |
-| `FFMPEG_PATH`    | Path or command used to run FFmpeg        | `ffmpeg`                                     |                   |
-| `NODE_ENV`       | Runtime environment                       | `production`                                 |
+| Variable       | Description                               | Default                                      |
+| -------------- | ----------------------------------------- | -------------------------------------------- |
+| `SONIC_PREFIX` | Command prefix for bot commands           | `!`                                          |
+| `OWNER_NUMBER` | Owner number used for owner-only features | (empty, auto-filled upon successful pairing) |
+| `FFMPEG_PATH`  | Path or command used to run FFmpeg        | `ffmpeg`                                     |     |
+| `NODE_ENV`     | Runtime environment                       | `production`                                 |
 
 `NODE_ENV` accepts `development`, `production` or `test`:
 

@@ -3,8 +3,8 @@ import { join } from 'path';
 import { URLSearchParams } from 'url';
 
 const HOME = 'https://y2mate.gs/';
-const DOMAIN = 'y2mate.gs';
-const ORIGIN = 'https://y2mate.gs';
+const DEFAULT_DOMAIN = new URL(HOME).hostname;
+const DEFAULT_ORIGIN = new URL(HOME).origin;
 const API_BASE_URL = 'https://eta.etacloud.org/api/v1';
 const FORMAT = 'mp3';
 const UA =
@@ -57,12 +57,12 @@ function toConversionResponse(response) {
   };
 }
 
-function browserHeaders(extra = {}) {
+function browserHeaders(extra = {}, origin = DEFAULT_ORIGIN) {
   return {
     Accept: '*/*',
     'Accept-Language': 'en-US,en;q=0.6',
-    Origin: ORIGIN,
-    Referer: HOME,
+    Origin: origin,
+    Referer: `${origin}/`,
     'User-Agent': UA,
     'Sec-Fetch-Dest': 'empty',
     'Sec-Fetch-Mode': 'cors',
@@ -387,10 +387,10 @@ export async function resolveVideoId(input, options = {}) {
  * @param {Record<string, string>} [headers]
  * @returns {Promise<Record<string, unknown>>}
  */
-async function getJson(url, headers = {}) {
+async function getJson(url, headers = {}, origin = DEFAULT_ORIGIN) {
   const response = await fetch(url, {
     method: 'GET',
-    headers: browserHeaders(headers),
+    headers: browserHeaders(headers, origin),
     redirect: 'follow',
   });
 
@@ -428,12 +428,49 @@ async function getJson(url, headers = {}) {
   return body;
 }
 
-export async function fetchCurrentApiKey() {
-  const apiKey = 'y2mate_ce7df530de87f04a8ea65601c1c33547';
-  if (!apiKey) {
-    throw new Error('apiKey is not available');
+async function fetchCurrentApiKeyAndOrigin() {
+  const response = await fetch(HOME, {
+    method: 'GET',
+    headers: browserHeaders({
+      Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+      'Sec-Fetch-Mode': 'navigate',
+      'Sec-Fetch-Dest': 'document',
+    }),
+    redirect: 'follow',
+  });
+
+  if (!response.ok) {
+    throw new Error(`Could not load converter page: HTTP ${response.status}`);
   }
 
+  const html = await response.text();
+  const wrappedMatch = html.match(
+    /\b(?:var|let|const)\s+apiKey\s*=\s*decodeKey\(\s*(['"])([^'"]+)\1\s*\)/,
+  );
+  const inlineMatch = html.match(
+    /\b(?:var|let|const)\s+apiKey\s*=\s*atob\(\s*(['"])([^'"]+)\1\s*\.split/,
+  );
+  const encodedKey = wrappedMatch?.[2] || inlineMatch?.[2];
+
+  if (!encodedKey) {
+    throw new Error('Could not find the converter API key in the landing page');
+  }
+
+  const apiKey = Buffer.from([...encodedKey].reverse().join(''), 'base64').toString('utf8');
+  if (!apiKey.trim()) {
+    throw new Error('The converter landing page contained an invalid API key');
+  }
+
+  const finalUrl = new URL(response.url || HOME);
+  if (finalUrl.protocol !== 'https:') {
+    throw new Error('The converter landing page did not resolve to HTTPS');
+  }
+
+  return { apiKey, origin: finalUrl.origin, hostname: finalUrl.hostname };
+}
+
+export async function fetchCurrentApiKey() {
+  const { apiKey } = await fetchCurrentApiKeyAndOrigin();
   return apiKey;
 }
 
@@ -441,9 +478,10 @@ export async function fetchCurrentApiKey() {
  * @param {string} path
  * @param {Record<string, string>} [headers]
  * @param {Record<string, string | number | boolean>} [query]
+ * @param {string} [origin]
  * @returns {Promise<Record<string, unknown>>}
  */
-async function getJsonFromApi(path, headers = {}, query = {}) {
+async function getJsonFromApi(path, headers = {}, query = {}, origin = DEFAULT_ORIGIN) {
   const params = new URLSearchParams();
 
   for (const [key, value] of Object.entries(query)) {
@@ -452,14 +490,15 @@ async function getJsonFromApi(path, headers = {}, query = {}) {
 
   const url = new URL(`${API_BASE_URL}${path}`);
   url.search = params.toString();
-  return getJson(url.toString(), headers);
+  return getJson(url.toString(), headers, origin);
 }
 
 /**
  * @param {string} [apiKey]
+ * @param {string} [origin]
  * @returns {Promise<AuthorizationResponse>}
  */
-export async function authorize(apiKey) {
+export async function authorize(apiKey, origin = DEFAULT_ORIGIN) {
   const resolvedKey =
     typeof apiKey === 'string' && apiKey.trim() ? apiKey : await fetchCurrentApiKey();
 
@@ -474,6 +513,7 @@ export async function authorize(apiKey) {
       api_key: resolvedKey,
       _: Date.now(),
     },
+    origin,
   );
 
   return {
@@ -483,9 +523,10 @@ export async function authorize(apiKey) {
 
 /**
  * @param {string} key
+ * @param {string} [origin]
  * @returns {Promise<InitializationResponse>}
  */
-async function initialize(key) {
+async function initialize(key, origin = DEFAULT_ORIGIN) {
   const response = await getJsonFromApi(
     '/init',
     {
@@ -494,6 +535,7 @@ async function initialize(key) {
     {
       _: Date.now(),
     },
+    origin,
   );
 
   return {
@@ -517,14 +559,15 @@ function buildConvertUrl(base, videoId) {
 /**
  * @param {string} convertUrl
  * @param {string} videoId
+ * @param {string} origin
  * @returns {Promise<ConvertedResponse>}
  */
-async function convert(convertUrl, videoId) {
+async function convert(convertUrl, videoId, origin) {
   let current = buildConvertUrl(convertUrl, videoId);
   let followedRedirect = false;
 
   for (let i = 0; i < 10; i++) {
-    const result = toConversionResponse(await getJson(current));
+    const result = toConversionResponse(await getJson(current, {}, origin));
 
     if (Number(result.redirect) === 1 && typeof result.redirectURL === 'string') {
       current = buildConvertUrl(result.redirectURL, videoId);
@@ -541,9 +584,10 @@ async function convert(convertUrl, videoId) {
 /**
  * @param {ConversionResponse} result
  * @param {boolean} followedRedirect
+ * @param {string} origin
  * @returns {Promise<ConversionResponse>}
  */
-async function waitForConversion(result, followedRedirect) {
+async function waitForConversion(result, followedRedirect, origin) {
   if (followedRedirect) {
     return result;
   }
@@ -558,7 +602,7 @@ async function waitForConversion(result, followedRedirect) {
     const url = new URL(result.progressURL);
     url.searchParams.set('_', String(Date.now()));
 
-    const progress = toConversionResponse(await getJson(url.toString()));
+    const progress = toConversionResponse(await getJson(url.toString(), {}, origin));
 
     if (progress.title) {
       title = progress.title;
@@ -579,10 +623,11 @@ async function waitForConversion(result, followedRedirect) {
 
 /**
  * @param {ConvertedResponse} conversion
+ * @param {string} origin
  * @returns {Promise<ConversionResponse>}
  */
-async function finishConversion({ response, followedRedirect }) {
-  return waitForConversion(response, followedRedirect);
+async function finishConversion({ response, followedRedirect }, origin) {
+  return waitForConversion(response, followedRedirect, origin);
 }
 
 /**
@@ -625,23 +670,35 @@ export function exactFilename(title, query) {
  * @param {string} videoId
  * @param {string} title
  * @param {string} [outputDir]
+ * @param {string} [origin]
+ * @param {string} [hostname]
  * @returns {Promise<{ filename: string, filePath: string }>}
  */
-export async function download(downloadURL, videoId, title, outputDir = process.cwd()) {
+export async function download(
+  downloadURL,
+  videoId,
+  title,
+  outputDir = process.cwd(),
+  origin = DEFAULT_ORIGIN,
+  hostname = DEFAULT_DOMAIN,
+) {
   await fs.mkdir(outputDir, { recursive: true });
 
   const url = new URL(downloadURL);
   url.searchParams.set('v', videoId);
   url.searchParams.set('f', FORMAT);
-  url.searchParams.set('r', DOMAIN);
+  url.searchParams.set('r', hostname);
 
   const response = await fetch(url, {
     method: 'GET',
-    headers: browserHeaders({
-      Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-      'Sec-Fetch-Mode': 'navigate',
-      'Sec-Fetch-Dest': 'document',
-    }),
+    headers: browserHeaders(
+      {
+        Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+        'Sec-Fetch-Mode': 'navigate',
+        'Sec-Fetch-Dest': 'document',
+      },
+      origin,
+    ),
     redirect: 'follow',
   });
 
@@ -693,19 +750,19 @@ export async function download(downloadURL, videoId, title, outputDir = process.
 export async function downloadSongFromQuery(input, outputDir = process.cwd()) {
   const videoId = await resolveVideoId(input);
 
-  const apiKey = await fetchCurrentApiKey();
-  const auth = await authorize(apiKey);
+  const site = await fetchCurrentApiKeyAndOrigin();
+  const auth = await authorize(site.apiKey, site.origin);
   if (!auth.key) {
     throw new Error(`Authorization response did not contain a key: ${JSON.stringify(auth)}`);
   }
 
-  const init = await initialize(auth.key);
+  const init = await initialize(auth.key, site.origin);
   if (!init.convertURL) {
     throw new Error(`Initialization response did not contain convertURL: ${JSON.stringify(init)}`);
   }
 
-  const conversion = await convert(init.convertURL, videoId);
-  const result = await finishConversion(conversion);
+  const conversion = await convert(init.convertURL, videoId, site.origin);
+  const result = await finishConversion(conversion, site.origin);
 
   if (!result.downloadURL) {
     throw new Error(`Conversion response did not contain downloadURL: ${JSON.stringify(result)}`);
@@ -716,7 +773,14 @@ export async function downloadSongFromQuery(input, outputDir = process.cwd()) {
       ? String(result.title)
       : fallbackTitleFromQuery(input);
 
-  const downloaded = await download(result.downloadURL, videoId, resolvedTitle, outputDir);
+  const downloaded = await download(
+    result.downloadURL,
+    videoId,
+    resolvedTitle,
+    outputDir,
+    site.origin,
+    site.hostname,
+  );
 
   return {
     videoId,
@@ -740,10 +804,10 @@ async function main() {
   process.stdout.write(`Video ID: ${videoId}\n`);
   process.stdout.write('Fetching current API key\n');
 
-  const apiKey = await fetchCurrentApiKey();
+  const site = await fetchCurrentApiKeyAndOrigin();
   process.stdout.write('Authorizing\n');
 
-  const auth = await authorize(apiKey);
+  const auth = await authorize(site.apiKey, site.origin);
 
   if (!auth.key) {
     throw new Error(`Authorization response did not contain a key: ${JSON.stringify(auth)}`);
@@ -751,7 +815,7 @@ async function main() {
 
   process.stdout.write('Initializing\n');
 
-  const init = await initialize(auth.key);
+  const init = await initialize(auth.key, site.origin);
 
   if (!init.convertURL) {
     throw new Error(`Initialization response did not contain convertURL: ${JSON.stringify(init)}`);
@@ -759,8 +823,8 @@ async function main() {
 
   process.stdout.write('Converting\n');
 
-  const conversion = await convert(init.convertURL, videoId);
-  const result = await finishConversion(conversion);
+  const conversion = await convert(init.convertURL, videoId, site.origin);
+  const result = await finishConversion(conversion, site.origin);
 
   if (!result.downloadURL) {
     throw new Error(`Conversion response did not contain downloadURL: ${JSON.stringify(result)}`);
@@ -773,7 +837,14 @@ async function main() {
   process.stdout.write(`Title: ${result.title}\n`);
   process.stdout.write('Downloading\n');
 
-  const downloaded = await download(result.downloadURL, videoId, result.title);
+  const downloaded = await download(
+    result.downloadURL,
+    videoId,
+    result.title,
+    process.cwd(),
+    site.origin,
+    site.hostname,
+  );
 
   process.stdout.write(`Saved: ${downloaded.filename}\n`);
 }
