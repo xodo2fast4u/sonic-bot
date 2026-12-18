@@ -141,9 +141,9 @@ export class EnhancedLogger {
     this.asyncLocalStorage = new AsyncLocalStorage();
   }
 
-  /** @returns {import('pino').Logger} */
+  /** @returns {ReturnType<typeof createPinoLoggerWithStreams>} */
   createPinoLogger() {
-    /** @type {import('pino').LoggerOptions} */
+    /** @type {{level:string,formatters:{log:(object:Record<string,unknown>)=>Record<string,unknown>}}} */
     const pinoConfig = {
       level: this.config.level,
       formatters: {
@@ -345,7 +345,7 @@ export class EnhancedLogger {
   /** @param {object} context */
   child(context) {
     const childLogger = Object.create(this);
-    childLogger.pino = this.pino.child(context);
+    childLogger.pino = this.pino.child(/** @type {Record<string, unknown>} */ (context));
     return childLogger;
   }
 

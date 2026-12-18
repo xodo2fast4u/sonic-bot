@@ -421,8 +421,6 @@ export class HealthChecker {
         const dependencies = [
           { name: 'node:sqlite', module: 'node:sqlite' },
           { name: 'baileys', module: 'baileys' },
-          { name: 'uuid', module: 'uuid' },
-          { name: '@cacheable/node-cache', module: '@cacheable/node-cache' },
         ];
 
         /** @type {Array<{name:string,status:string,error?:string}>} */

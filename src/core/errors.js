@@ -1,4 +1,4 @@
-import { v4 as uuidv4 } from 'uuid';
+import { createUuid } from '../utils/uuid.js';
 import { getErrorMessage } from '../utils/error-message.js';
 
 /**
@@ -27,7 +27,7 @@ export class SonicError extends Error {
     this.code = code;
     /** @type {SonicErrorContext} */
     this.context = context;
-    this.correlationId = correlationId || uuidv4();
+    this.correlationId = correlationId || createUuid();
     this.timestamp = new Date().toISOString();
     /** @type {'fatal' | 'error' | 'warn' | 'info'} */
     this.severity = 'error';
@@ -290,7 +290,7 @@ export class ErrorBoundary {
         ? error
         : new SonicError(getErrorMessage(error), 'EXTERNAL_ERROR');
     if (!(error instanceof SonicError)) sonicError.originalError = error;
-    const correlationId = sonicError.correlationId || uuidv4();
+    const correlationId = sonicError.correlationId || createUuid();
 
     this.countError(sonicError);
 

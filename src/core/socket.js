@@ -3,7 +3,7 @@ import makeWASocket, {
   Browsers,
   makeCacheableSignalKeyStore,
 } from 'baileys';
-import NodeCache from '@cacheable/node-cache';
+import NodeCache from '../cache/node-cache.js';
 import readline from 'readline';
 import logger from '../utils/logger.js';
 import { ensureRuntimeInitialized, handleMessage } from '../core/handler.js';
@@ -74,6 +74,7 @@ const startSocketAttempt = async () => {
   if (shuttingDown) return;
 
   if (currentSocket) {
+    detachSocketErrorHandler(currentSocket);
     currentSocket.ev.removeAllListeners('connection.update');
     currentSocket.ev.removeAllListeners('creds.update');
     currentSocket.ev.removeAllListeners('lid-mapping.update');
@@ -134,6 +135,7 @@ const startSocketAttempt = async () => {
   });
 
   currentSocket = sonic;
+  attachSocketErrorHandler(sonic);
 
   if (!sonic.authState.creds.registered) {
     const phone = await ask('📱 Enter phone number (with country code): ');
@@ -203,6 +205,7 @@ const startSocketAttempt = async () => {
 
 const closeCurrentSocket = async () => {
   const socket = currentSocket;
+  detachSocketErrorHandler(socket);
   currentSocket = null;
   if (!socket) return;
 
@@ -282,3 +285,44 @@ process.once('SIGINT', () => handleProcessSignal('SIGINT'));
 process.once('SIGTERM', () => handleProcessSignal('SIGTERM'));
 
 export const startSocket = () => connectionSupervisor.start();
+
+/** @param {import('baileys').WASocket} socket */
+const attachSocketErrorHandler = (socket) => {
+  const ws = socket.ws;
+  if (!ws || typeof ws.on !== 'function') return;
+
+  socketErrorHandler = (error) => {
+    if (shuttingDown) return;
+
+    const code =
+      typeof error === 'object' && error !== null && 'code' in error
+        ? String(error.code)
+        : undefined;
+    baileysLogger.error(
+      {
+        code,
+        error: getErrorMessage(error),
+      },
+      'WhatsApp socket emitted an error',
+    );
+    connectionSupervisor?.handleDisconnect(undefined, error);
+  };
+
+  ws.on('error', socketErrorHandler);
+};
+
+/** @param {import('baileys').WASocket|null} socket */
+const detachSocketErrorHandler = (socket) => {
+  const ws = socket?.ws;
+  if (!ws || !socketErrorHandler) return;
+
+  if (typeof ws.off === 'function') {
+    ws.off('error', socketErrorHandler);
+  } else if (typeof ws.removeListener === 'function') {
+    ws.removeListener('error', socketErrorHandler);
+  }
+  socketErrorHandler = null;
+};
+
+/** @type {((error: unknown) => void)|null} */
+let socketErrorHandler = null;
