@@ -193,7 +193,7 @@ export class MessageRouter extends EventEmitter {
     const commandText = text.slice(prefix.length).trim();
     return Array.from(
       commandText.matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g),
-      (match) => match[1] ?? match[2] ?? match[3] ?? '',
+      (match) => /** @type {string} */ (match[1] ?? match[2] ?? match[3]),
     );
   }
 

@@ -330,7 +330,7 @@ export class ErrorBoundary {
     const errors = /** @type {number[]} */ (this.errorCounts.get(key));
     errors.push(now);
 
-    while (errors.length > 0 && (errors[0] ?? 0) < now - window) {
+    while (errors.length > 0 && /** @type {number} */ (errors[0]) < now - window) {
       errors.shift();
     }
   }

@@ -1,4 +1,4 @@
-import { Container, container } from '../../src/core/container.js';
+import { Container, container, Service, Singleton, Transient } from '../../src/core/container.js';
 
 describe('Container', () => {
   let testContainer;
@@ -123,6 +123,26 @@ describe('Container', () => {
       const resolved = container.resolve('globalService');
 
       expect(resolved).toEqual({ name: 'global' });
+    });
+  });
+
+  describe('Service Decorators', () => {
+    test('supports service decorators and clear events', () => {
+      class ExampleService {}
+      const cleared = jest.fn();
+      testContainer.on('container:cleared', cleared);
+
+      Service('example')(ExampleService);
+      Singleton('single-example')(ExampleService);
+      Transient('transient-example')(ExampleService);
+
+      expect(container.resolve('example')).toBeInstanceOf(ExampleService);
+      expect(container.resolve('single-example')).toBeInstanceOf(ExampleService);
+      expect(container.resolve('transient-example')).toBeInstanceOf(ExampleService);
+
+      testContainer.clear();
+      expect(cleared).toHaveBeenCalledTimes(1);
+      container.clear();
     });
   });
 });

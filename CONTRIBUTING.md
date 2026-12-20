@@ -258,7 +258,7 @@ npm test
 `npm test` runs the full Jest suite without collecting coverage and exits after
 the test process completes. `npm run test:coverage` collects coverage and enforces
 the thresholds configured in Jest: 15% branches, 25% functions, 20% lines and
-20% statements globally; 25% for each metric in `src/core/`; and 30% for each
+20% statements globally; 100% for each metric in `src/core/`; and 30% for each
 metric in `src/database/`.
 
 Jest 29 is pinned for portable module resolution on Windows and Linux. Sticker
@@ -282,7 +282,7 @@ allows some warnings.
 
 ### Coverage Requirements
 
-- Keep the configured thresholds passing: 15% branches, 25% functions, 20% lines and 20% statements globally; 25% for each metric in `src/core/`; and 30% for each metric in `src/database/`.
+- Keep the configured thresholds passing: 15% branches, 25% functions, 20% lines and 20% statements globally; 100% for each metric in `src/core/`; and 30% for each metric in `src/database/`.
 - Add or update tests for changed behavior, especially public command, service and database behavior.
 
 ## Git Workflow

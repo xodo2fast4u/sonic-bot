@@ -96,7 +96,7 @@ export class ConnectionSupervisor {
     this.clearTimer('stabilityTimer');
     const action = classifyDisconnect(code);
     if (action === 'stop') {
-      this.stop(error, `Connection requires operator action (code ${code ?? 'unknown'}).`);
+      this.stop(error, `Connection requires operator action (code ${code}).`);
       return;
     }
 

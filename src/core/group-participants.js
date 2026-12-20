@@ -29,8 +29,6 @@ const buildBatchMessage = (action, usernames, groupName) => {
       return `Congratulations ${names}! You have been promoted to Admin in *${groupName}* 🛡️`;
     case 'demote':
       return `${names} has been demoted from Admin in *${groupName}* 📉`;
-    default:
-      return '';
   }
 };
 
@@ -73,8 +71,7 @@ export const handleGroupParticipantsUpdate = async (sonic, update) => {
         typeof participantObj === 'string' ? participantObj : participantObj.id;
       if (typeof participantJid !== 'string' || participantJid.length === 0) continue;
       participantJids.push(participantJid);
-      const username = participantJid.split('@')[0];
-      if (typeof username !== 'string') continue;
+      const username = /** @type {string} */ (participantJid.split('@')[0]);
       usernames.push(username);
     }
 
@@ -93,9 +90,6 @@ export const handleGroupParticipantsUpdate = async (sonic, update) => {
     }
 
     const caption = buildBatchMessage(actionKey, usernames, groupName);
-    if (!caption) {
-      return;
-    }
 
     await sonic.sendMessage(id, {
       image: participantImages[actionKey],
