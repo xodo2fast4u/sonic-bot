@@ -103,7 +103,7 @@ types/             # Shared TypeScript declarations
 
 ### Module Structure
 
-The project uses ES modules. Command modules are generally default-exported command objects; service and database modules export the functions or classes used by those commands. Follow the established structure of the closest related module rather than introducing a new pattern.
+The project uses ES modules. Command modules are generally default-exported command objects, though default-exported arrays of command objects (for example, `src/commands/tools/voice.js`) and named command exports are also supported. Service and database modules export the functions or classes used by those commands. Follow the established structure of the closest related module rather than introducing a new pattern.
 
 ## Naming Conventions
 
@@ -236,12 +236,12 @@ describe('UserService', () => {
   });
 
   describe('getUser', () => {
-    it('should return user when found', async () => {
+    test('should return user when found', async () => {
       const user = await userService.getUser('123');
       expect(user.id).toBe('123');
     });
 
-    it('should return null when not found', async () => {
+    test('should return null when not found', async () => {
       const user = await userService.getUser('999');
       expect(user).toBeNull();
     });
@@ -261,7 +261,7 @@ the thresholds configured in Jest: 15% branches, 25% functions, 20% lines and
 20% statements globally; 100% for each metric in `src/core/`; and 30% for each
 metric in `src/database/`.
 
-Jest 29 is pinned for portable module resolution on Windows and Linux. Sticker
+Jest 30 is configured in `package.json` for ESM testing. Sticker
 conversion tests that require `ffmpeg` are skipped when it is not available on
 `PATH`.
 
@@ -393,19 +393,20 @@ catch (error) {
 - Cache frequently accessed data
 
 ```javascript
-/* Good, Use transaction and caching */
-const result = await db.transaction(async () => {
-  await updateUserBalance(userId, -amount);
-  await updateUserBalance(recipientId, amount);
-  await logTransaction(userId, recipientId, amount);
+/* Good, Use synchronous transaction (node:sqlite) and caching */
+const transfer = db.transaction(() => {
+  updateUserBalance(userId, -amount);
+  updateUserBalance(recipientId, amount);
+  logTransaction(userId, recipientId, amount);
 });
 
+transfer();
 await cache.invalidate(`user:${userId}`);
 
 /* Bad, No transaction or caching */
-await updateUserBalance(userId, -amount);
-await updateUserBalance(recipientId, amount);
-await logTransaction(userId, recipientId, amount);
+updateUserBalance(userId, -amount);
+updateUserBalance(recipientId, amount);
+logTransaction(userId, recipientId, amount);
 ```
 
 ### Async Operations

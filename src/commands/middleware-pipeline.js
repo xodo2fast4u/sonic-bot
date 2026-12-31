@@ -3,7 +3,7 @@ import { areJidsSameUser } from 'baileys';
 import { container } from '../core/container.js';
 import { PermissionError, CooldownError } from '../core/errors.js';
 import { getErrorMessage } from '../utils/error-message.js';
-import { jid, resolveSender } from '../utils/utils.js';
+import { jid, resolveSender, send } from '../utils/utils.js';
 import { awardCommandXp, updateDisplayName } from '../database/database.js';
 import { getMode, isGroupAdminOnly, shouldProcessCommand } from '../services/mode-service.js';
 
@@ -128,6 +128,8 @@ export class MiddlewarePipeline {
             if (xpResult?.leveledUp && xpResult?.shouldNotify && xpResult.character) {
               const char = xpResult.character;
               const userDigits = jid.fromUser(context.user);
+              const remoteJid = context.message?.key?.remoteJid;
+              if (!remoteJid) throw new Error('Cannot send a level-up notice without a remote JID');
               const levelUpMsg = `
 🎉 *LEVEL UP!*
 👤 @${userDigits} reached *Level ${xpResult.newLevel}*!
@@ -136,7 +138,14 @@ export class MiddlewarePipeline {
 ⚔️ Attack: *${char.displayAttack || char.attack}*
 🛡️ Defense: *${char.displayDefense || char.defense}*
 ✨ Magic: *${char.displayMagicalPower || char.magical_power}* (${char.magical_power_name})`.trim();
-              await context.helpers.image(levelUpImage, levelUpMsg, undefined, [context.user]);
+              await send.viewOnceImage(
+                context.helpers.sonic,
+                remoteJid,
+                levelUpImage,
+                levelUpMsg,
+                [context.user],
+                context.message,
+              );
             }
           } catch (xpErr) {
             this.logger.debug('Failed to award command XP:', getErrorMessage(xpErr));

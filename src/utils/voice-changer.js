@@ -104,16 +104,27 @@ export const createVoiceWaveform = async (audio) => {
   if (!sampleCount) return { waveform: new Uint8Array(WAVEFORM_BARS), seconds: 0 };
 
   const waveform = new Uint8Array(WAVEFORM_BARS);
+  const levels = new Float64Array(WAVEFORM_BARS);
+  let maxLevel = 0;
+
   for (let bar = 0; bar < WAVEFORM_BARS; bar++) {
     const start = Math.floor((bar * sampleCount) / WAVEFORM_BARS);
     const end = Math.max(start + 1, Math.floor(((bar + 1) * sampleCount) / WAVEFORM_BARS));
-    let peak = 0;
+    let total = 0;
 
     for (let sample = start; sample < end; sample++) {
-      peak = Math.max(peak, Math.abs(pcm.readInt16LE(sample * 2)));
+      total += Math.abs(pcm.readInt16LE(sample * 2)) / 32768;
     }
 
-    waveform[bar] = Math.min(100, Math.max(1, Math.round((peak / 32768) * 100)));
+    const level = total / (end - start);
+    levels[bar] = level;
+    maxLevel = Math.max(maxLevel, level);
+  }
+
+  if (maxLevel > 0) {
+    for (let bar = 0; bar < WAVEFORM_BARS; bar++) {
+      waveform[bar] = Math.floor(((levels[bar] ?? 0) / maxLevel) * 100);
+    }
   }
 
   return {

@@ -1,6 +1,5 @@
 import { promises as fs } from 'fs';
 import { join } from 'path';
-import { URLSearchParams } from 'url';
 
 const HOME = 'https://y2mate.gs/';
 const DEFAULT_DOMAIN = new URL(HOME).hostname;
@@ -11,8 +10,8 @@ const UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36';
 
 /**
- * @typedef {{ key?: string }} AuthorizationResponse
- * @typedef {{ convertURL?: string }} InitializationResponse
+ * @typedef {{ signature: string, expires: number, origin: string, hostname: string }} SiteToken
+ * @typedef {{ convertURL?: string, geo?: string }} InitializationResponse
  * @typedef {{ response: ConversionResponse, followedRedirect: boolean }} ConvertedResponse
  * @typedef {{
  *   redirect?: string | number,
@@ -394,6 +393,15 @@ async function getJson(url, headers = {}, origin = DEFAULT_ORIGIN) {
     redirect: 'follow',
   });
 
+  return getJsonResponse(response, url);
+}
+
+/**
+ * @param {Response} response
+ * @param {string} url
+ * @returns {Promise<Record<string, unknown>>}
+ */
+async function getJsonResponse(response, url) {
   const text = await response.text();
 
   /** @type {unknown} */
@@ -428,7 +436,7 @@ async function getJson(url, headers = {}, origin = DEFAULT_ORIGIN) {
   return body;
 }
 
-async function fetchCurrentApiKeyAndOrigin() {
+export async function fetchCurrentTokenAndOrigin() {
   const response = await fetch(HOME, {
     method: 'GET',
     headers: browserHeaders({
@@ -444,21 +452,9 @@ async function fetchCurrentApiKeyAndOrigin() {
   }
 
   const html = await response.text();
-  const wrappedMatch = html.match(
-    /\b(?:var|let|const)\s+apiKey\s*=\s*decodeKey\(\s*(['"])([^'"]+)\1\s*\)/,
-  );
-  const inlineMatch = html.match(
-    /\b(?:var|let|const)\s+apiKey\s*=\s*atob\(\s*(['"])([^'"]+)\1\s*\.split/,
-  );
-  const encodedKey = wrappedMatch?.[2] || inlineMatch?.[2];
-
-  if (!encodedKey) {
-    throw new Error('Could not find the converter API key in the landing page');
-  }
-
-  const apiKey = Buffer.from([...encodedKey].reverse().join(''), 'base64').toString('utf8');
-  if (!apiKey.trim()) {
-    throw new Error('The converter landing page contained an invalid API key');
+  const tokenMatch = html.match(/\bvar\s+token\s*=\s*(\{[^;]+\})\s*;/);
+  if (!tokenMatch?.[1]) {
+    throw new Error(`Could not find the converter token in ${response.url || HOME}`);
   }
 
   const finalUrl = new URL(response.url || HOME);
@@ -466,80 +462,61 @@ async function fetchCurrentApiKeyAndOrigin() {
     throw new Error('The converter landing page did not resolve to HTTPS');
   }
 
-  return { apiKey, origin: finalUrl.origin, hostname: finalUrl.hostname };
-}
-
-export async function fetchCurrentApiKey() {
-  const { apiKey } = await fetchCurrentApiKeyAndOrigin();
-  return apiKey;
-}
-
-/**
- * @param {string} path
- * @param {Record<string, string>} [headers]
- * @param {Record<string, string | number | boolean>} [query]
- * @param {string} [origin]
- * @returns {Promise<Record<string, unknown>>}
- */
-async function getJsonFromApi(path, headers = {}, query = {}, origin = DEFAULT_ORIGIN) {
-  const params = new URLSearchParams();
-
-  for (const [key, value] of Object.entries(query)) {
-    params.set(key, String(value));
+  /** @type {unknown} */
+  let token;
+  try {
+    token = JSON.parse(tokenMatch[1]);
+  } catch {
+    throw new Error('The converter landing page contained an invalid token object');
   }
 
-  const url = new URL(`${API_BASE_URL}${path}`);
-  url.search = params.toString();
-  return getJson(url.toString(), headers, origin);
-}
-
-/**
- * @param {string} [apiKey]
- * @param {string} [origin]
- * @returns {Promise<AuthorizationResponse>}
- */
-export async function authorize(apiKey, origin = DEFAULT_ORIGIN) {
-  const resolvedKey =
-    typeof apiKey === 'string' && apiKey.trim() ? apiKey : await fetchCurrentApiKey();
-
-  if (!resolvedKey || typeof resolvedKey !== 'string') {
-    throw new Error('No valid YouTube API key available');
+  if (
+    !isRecord(token) ||
+    typeof token['signature'] !== 'string' ||
+    !token['signature'].trim() ||
+    !Number.isFinite(Number(token['expires']))
+  ) {
+    throw new Error('The converter landing page contained an invalid signature or expiry');
   }
-
-  const response = await getJsonFromApi(
-    '/auth',
-    {},
-    {
-      api_key: resolvedKey,
-      _: Date.now(),
-    },
-    origin,
-  );
 
   return {
-    ...(typeof response['key'] === 'string' ? { key: response['key'] } : {}),
+    signature: token['signature'],
+    expires: Number(token['expires']),
+    origin: finalUrl.origin,
+    hostname: finalUrl.hostname,
   };
 }
 
 /**
- * @param {string} key
+ * @param {SiteToken} token
  * @param {string} [origin]
  * @returns {Promise<InitializationResponse>}
  */
-async function initialize(key, origin = DEFAULT_ORIGIN) {
-  const response = await getJsonFromApi(
-    '/init',
-    {
-      Authorization: `Bearer ${key}`,
-    },
-    {
-      _: Date.now(),
-    },
-    origin,
-  );
+async function initialize(token, origin = token.origin) {
+  const url = new URL(`${API_BASE_URL}/init`);
+  url.searchParams.set('_', String(Date.now()));
+  const response = await fetch(url, {
+    method: 'GET',
+    headers: browserHeaders(
+      {
+        'X-Init-Token': `${token.signature},${token.expires}`,
+      },
+      origin,
+    ),
+    redirect: 'follow',
+  });
+
+  if (response.status === 401) {
+    throw new Error(
+      'Converter init returned HTTP 401; its landing-page token may have expired. Retry to fetch a fresh token.',
+    );
+  }
+
+  const body = await getJsonResponse(response, url.toString());
 
   return {
-    ...(typeof response['convertURL'] === 'string' ? { convertURL: response['convertURL'] } : {}),
+    ...(typeof body['convertURL'] === 'string' ? { convertURL: body['convertURL'] } : {}),
+    ...(typeof body['geo'] === 'string' ? { geo: body['geo'] } : {}),
   };
 }
 
@@ -626,7 +603,10 @@ async function waitForConversion(result, followedRedirect, origin) {
  * @param {string} origin
  * @returns {Promise<ConversionResponse>}
  */
-async function finishConversion({ response, followedRedirect }, origin) {
+async function finishConversion({ response, followedRedirect }, origin, geo = false) {
+  if (geo && !followedRedirect) {
+    return response;
+  }
   return waitForConversion(response, followedRedirect, origin);
 }
 
@@ -750,19 +730,18 @@ export async function download(
 export async function downloadSongFromQuery(input, outputDir = process.cwd()) {
   const videoId = await resolveVideoId(input);
 
-  const site = await fetchCurrentApiKeyAndOrigin();
-  const auth = await authorize(site.apiKey, site.origin);
-  if (!auth.key) {
-    throw new Error(`Authorization response did not contain a key: ${JSON.stringify(auth)}`);
-  }
-
-  const init = await initialize(auth.key, site.origin);
+  const site = await fetchCurrentTokenAndOrigin();
+  const init = await initialize(site, site.origin);
   if (!init.convertURL) {
     throw new Error(`Initialization response did not contain convertURL: ${JSON.stringify(init)}`);
   }
 
   const conversion = await convert(init.convertURL, videoId, site.origin);
-  const result = await finishConversion(conversion, site.origin);
+  const result = await finishConversion(
+    conversion,
+    site.origin,
+    Boolean(init.geo && init.geo !== '0'),
+  );
 
   if (!result.downloadURL) {
     throw new Error(`Conversion response did not contain downloadURL: ${JSON.stringify(result)}`);
@@ -802,20 +781,13 @@ async function main() {
   const videoId = await resolveVideoId(input);
 
   process.stdout.write(`Video ID: ${videoId}\n`);
-  process.stdout.write('Fetching current API key\n');
+  process.stdout.write('Fetching current converter token\n');
 
-  const site = await fetchCurrentApiKeyAndOrigin();
-  process.stdout.write('Authorizing\n');
-
-  const auth = await authorize(site.apiKey, site.origin);
-
-  if (!auth.key) {
-    throw new Error(`Authorization response did not contain a key: ${JSON.stringify(auth)}`);
-  }
+  const site = await fetchCurrentTokenAndOrigin();
 
   process.stdout.write('Initializing\n');
 
-  const init = await initialize(auth.key, site.origin);
+  const init = await initialize(site, site.origin);
 
   if (!init.convertURL) {
     throw new Error(`Initialization response did not contain convertURL: ${JSON.stringify(init)}`);
@@ -824,7 +796,11 @@ async function main() {
   process.stdout.write('Converting\n');
 
   const conversion = await convert(init.convertURL, videoId, site.origin);
-  const result = await finishConversion(conversion, site.origin);
+  const result = await finishConversion(
+    conversion,
+    site.origin,
+    Boolean(init.geo && init.geo !== '0'),
+  );
 
   if (!result.downloadURL) {
     throw new Error(`Conversion response did not contain downloadURL: ${JSON.stringify(result)}`);

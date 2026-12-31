@@ -398,6 +398,37 @@ export const send = {
       { quoted: msg },
     ),
 
+  /**
+   * @param {import('baileys').WASocket} sonic
+   * @param {string} remoteJid
+   * @param {string|Buffer} source
+   * @param {string} caption
+   * @param {string[]} [mentions]
+   * @param {import('baileys').WAMessage} [quoted]
+   */
+  viewOnceImage: async (sonic, remoteJid, source, caption, mentions = [], quoted) => {
+    const imageContent = {
+      image: typeof source === 'string' ? { url: source } : source,
+      caption,
+      viewOnce: true,
+      ...(mentions.length ? { mentions } : {}),
+    };
+    const textContent = {
+      text: caption,
+      ...(mentions.length ? { mentions } : {}),
+    };
+
+    try {
+      return quoted
+        ? await sonic.sendMessage(remoteJid, imageContent, { quoted })
+        : await sonic.sendMessage(remoteJid, imageContent);
+    } catch {
+      return quoted
+        ? sonic.sendMessage(remoteJid, textContent, { quoted })
+        : sonic.sendMessage(remoteJid, textContent);
+    }
+  },
+
   /** @param {import('baileys').WASocket} sonic @param {import('baileys').WAMessage} msg @param {Buffer} sticker */
   sticker: (sonic, msg, sticker) =>
     sonic.sendMessage(getRemoteJid(msg), { sticker }, { quoted: msg }),

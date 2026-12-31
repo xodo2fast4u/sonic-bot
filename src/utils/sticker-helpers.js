@@ -1,5 +1,7 @@
 import { spawn } from 'child_process';
 
+const FFMPEG = process.env['FFMPEG_PATH'] || 'ffmpeg';
+
 /**
  * Converts an image buffer (JPEG, PNG, etc.) to a 512x512 WebP buffer.
  *
@@ -8,7 +10,7 @@ import { spawn } from 'child_process';
  */
 export const imageToWebp = (imageBuffer) => {
   return new Promise((resolve, reject) => {
-    const ffmpeg = spawn('ffmpeg', [
+    const ffmpeg = spawn(FFMPEG, [
       '-i',
       'pipe:0',
       '-frames:v',
@@ -57,7 +59,7 @@ export const imageToWebp = (imageBuffer) => {
  */
 export const videoToWebp = (videoBuffer) => {
   return new Promise((resolve, reject) => {
-    const ffmpeg = spawn('ffmpeg', [
+    const ffmpeg = spawn(FFMPEG, [
       '-hide_banner',
       '-loglevel',
       'error',

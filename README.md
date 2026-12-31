@@ -68,160 +68,275 @@ Sonic combines several capabilities into one bot experience:
 - **Downloader**: Play youtube songs
 - **Owner controls**: participant toggles, welcome/goodbye controls, promote/demote toggles and maintenance actions. Owner message toggles currently apply until the bot restarts; persistent toggle configuration is planned.
 
-## Prerequisites
+## Setup
 
-Install the following before running Sonic locally:
-
-FFmpeg is also required if you plan to use Sonic's voice commands. See [FFmpeg
-for voice commands](#ffmpeg-for-voice-commands) for installation instructions.
+Pick your system, run the blocks in order, then continue to **Start Sonic**.
 
 ### Windows
 
-- [Node.js & npm](https://nodejs.org/) (Download the installer)
-- [Git](https://git-scm.com/download/win)
-- Terminal app (built-in)
+These work in both PowerShell and Command Prompt.
+
+```shell
+winget install -e --id OpenJS.NodeJS.LTS
+```
+
+```shell
+winget install -e --id Git.Git
+```
+
+```shell
+winget install -e --id Gyan.FFmpeg
+```
+
+Close the terminal and open a new one.
+
+PowerShell only: if `npm` says that running scripts is disabled, run this once, then try again.
+
+```powershell
+Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser
+```
 
 ### macOS
 
-- [Node.js & npm](https://nodejs.org/) (Download the installer or use Homebrew:
-  `brew install node`)
-- [Git](https://git-scm.com/download/mac) (or install via Homebrew:
-  `brew install git`)
-- Terminal app (built-in)
+Install Homebrew if you do not have it and follow the "Next steps" it prints.
+
+```bash
+/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+```
+
+Install Git and FFmpeg. Use `ffmpeg-full` because the plain `ffmpeg` package lacks the WebP support that stickers need.
+
+```bash
+brew install git ffmpeg-full
+```
+
+```bash
+echo "export PATH=\"$(brew --prefix ffmpeg-full)/bin:\$PATH\"" >> ~/.zshrc
+```
+
+```bash
+source ~/.zshrc
+```
+
+Install Node.js.
+
+```bash
+touch ~/.zshrc
+```
+
+```bash
+curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.42.0/install.sh | bash
+```
+
+```bash
+source ~/.zshrc
+```
+
+```bash
+nvm install 26
+```
 
 ### Linux
 
-- [Node.js & npm](https://nodejs.org/en/download) (Follow the official
-  instructions)
-- [Git](https://git-scm.com/install/linux) (Follow the official instructions for
-  your distribution)
-- Terminal app (built-in)
+Install Git, FFmpeg and curl with the command for your distribution.
 
-**Verify installation:**
+Arch:
 
 ```bash
-node --version
+sudo pacman -S --needed git ffmpeg curl
+```
+
+Debian or Ubuntu:
+
+```bash
+sudo apt update && sudo apt install git ffmpeg curl
+```
+
+Fedora:
+
+```bash
+sudo dnf install git ffmpeg-free curl
+```
+
+Install Node.js (bash shell).
+
+```bash
+touch ~/.bashrc
 ```
 
 ```bash
-npm --version
+curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.42.0/install.sh | bash
 ```
 
 ```bash
+source ~/.bashrc
+```
+
+```bash
+nvm install 26
+```
+
+## Check the installation
+
+`node -v` should be `v22.17.0` or newer (`v26` if you used the `nvm` command above). The last command should list both `libopus` and `libwebp`.
+
+```shell
+node -v
+```
+
+```shell
+npm -v
+```
+
+```shell
 git --version
 ```
 
-Once these are installed, you can proceed to clone the repository and follow the
-installation steps below.
-
-## FFmpeg for voice commands
-
-Sonic's voice commands need an FFmpeg executable built with the `libopus`
-encoder. The official [FFmpeg download page](https://ffmpeg.org/download.html)
-explains that FFmpeg provides source code and links to prebuilt packages. On
-Windows, [Gyan's FFmpeg builds](https://www.gyan.dev/ffmpeg/builds/) provide a
-release essentials ZIP that includes `libopus`.
-
-### Windows
-
-Download the `ffmpeg-release-essentials.zip` package from [Gyan's FFmpeg
-builds](https://www.gyan.dev/ffmpeg/builds/), extract it and add its `bin`
-folder to your system `PATH`. Reopen the terminal after changing `PATH`.
-
-### macOS
-
-With [Homebrew](https://brew.sh/) installed, run:
+macOS and Linux:
 
 ```bash
-brew install ffmpeg
+ffmpeg -hide_banner -encoders | grep -E "libopus|libwebp"
 ```
 
-### Linux
+Windows:
 
-Install FFmpeg using your distribution's package manager. The official
-[FFmpeg download page](https://ffmpeg.org/download.html) links to packages for
-common distributions.
-
-### Verify the `libopus` encoder
-
-On Windows PowerShell:
-
-```powershell
-ffmpeg -version
+```shell
+ffmpeg -hide_banner -encoders | findstr "libopus libwebp"
 ```
 
-```powershell
-ffmpeg -hide_banner -encoders | findstr /i libopus
-```
+## Start Sonic
 
-On macOS or Linux:
+The same on every system.
 
-```bash
-ffmpeg -version
-```
-
-```bash
-ffmpeg -hide_banner -encoders | grep libopus
-```
-
-The encoder list should include `libopus`. Sonic defaults to `FFMPEG_PATH=ffmpeg`;
-if `ffmpeg` is not on your `PATH`, set `FFMPEG_PATH` in `.env` to the executable's
-full path.
-
-## Quick Start
-
-### 1. Clone the repository
-
-```bash
+```shell
 git clone https://github.com/xodo2fast4u/sonic-bot.git
 ```
 
-```bash
+```shell
 cd sonic-bot
 ```
 
-### 2. Install dependencies
-
-```bash
+```shell
 npm install
 ```
 
-### 3. **Configure environment**
-
-## Linux and Mac OS
-
-Sonic doesn't create a .env file automatically. You must create one manually with:
-
-```bash
-touch .env
-```
-
-# Windows
-
-```bash
-> .env
-```
-
-Example:
-
-```env
-SONIC_PREFIX=!
-OWNER_NUMBER=
-FFMPEG_PATH=ffmpeg
-```
-
-### 4. **Run sonic**
-
-```bash
+```shell
 npm start
 ```
 
-### 5. **Connect WhatsApp**
+Enter your number with the country code and no `+`, for example `27825551234`. On your phone open WhatsApp, then Linked devices, Link a device, Link with phone number and type the code from the terminal.
 
-- Sonic will prompt for your phone number
-- Enter your number with country code and without the `+` sign (e.g., 27724913058)
-- Check your phone for WhatsApp notification to enter pairing code displayed in terminal
-- You have successfully connected sonic
+The defaults work without editing `.env`. The prefix is `!`.
+
+To start it again later, open a terminal in the `sonic-bot` folder and run `npm start`. To update:
+
+```shell
+git pull
+```
+
+```shell
+npm install
+```
+
+## Uninstall
+
+First remove the device under WhatsApp Linked devices, then delete the `sonic-bot` folder. Deleting the folder also deletes your session and economy data.
+
+Only remove the tools below if nothing else on your computer uses them.
+
+### Windows
+
+```shell
+winget uninstall -e --id OpenJS.NodeJS.LTS
+```
+
+```shell
+winget uninstall -e --id Git.Git
+```
+
+```shell
+winget uninstall -e --id Gyan.FFmpeg
+```
+
+Leftover npm files, including any global npm packages:
+
+PowerShell:
+
+```powershell
+Remove-Item -Recurse -Force "$env:APPDATA\npm", "$env:LOCALAPPDATA\npm-cache" -ErrorAction SilentlyContinue
+```
+
+Command Prompt:
+
+```bat
+rmdir /s /q "%APPDATA%\npm"
+```
+
+```bat
+rmdir /s /q "%LOCALAPPDATA%\npm-cache"
+```
+
+If you changed the PowerShell policy, undo it:
+
+```powershell
+Set-ExecutionPolicy -ExecutionPolicy Undefined -Scope CurrentUser
+```
+
+### macOS
+
+```bash
+brew uninstall ffmpeg-full git
+```
+
+```bash
+brew autoremove
+```
+
+```bash
+sed -i '' '/ffmpeg-full/d' ~/.zshrc
+```
+
+```bash
+rm -rf "$NVM_DIR" ~/.npm
+```
+
+```bash
+sed -i '' '/NVM_DIR/d' ~/.zshrc
+```
+
+Open a new terminal afterwards.
+
+### Linux
+
+Remove Node.js and nvm:
+
+```bash
+rm -rf "$NVM_DIR" ~/.npm
+```
+
+```bash
+sed -i '/NVM_DIR/d' ~/.bashrc
+```
+
+Then remove the packages. Many systems need Git, FFmpeg and curl for other things so check what your package manager lists before confirming.
+
+Arch:
+
+```bash
+sudo pacman -Rns git ffmpeg
+```
+
+Debian or Ubuntu:
+
+```bash
+sudo apt remove git ffmpeg
+```
+
+Fedora:
+
+```bash
+sudo dnf remove git ffmpeg-free
+```
 
 ## Configuration
 
@@ -231,7 +346,7 @@ Sonic reads configuration from `.env` and a built-in config module.
 | -------------- | ----------------------------------------- | -------------------------------------------- |
 | `SONIC_PREFIX` | Command prefix for bot commands           | `!`                                          |
 | `OWNER_NUMBER` | Owner number used for owner-only features | (empty, auto-filled upon successful pairing) |
-| `FFMPEG_PATH`  | Path or command used to run FFmpeg        | `ffmpeg`                                     |     |
+| `FFMPEG_PATH`  | Path or command used to run FFmpeg        | `ffmpeg`                                     |
 | `NODE_ENV`     | Runtime environment                       | `production`                                 |
 
 `NODE_ENV` accepts `development`, `production` or `test`:
@@ -240,7 +355,7 @@ Sonic reads configuration from `.env` and a built-in config module.
 - `production`: excludes commands marked with `debug: true` and disables hot reload, uses info-level logging and stores the application database in `./src/data/sonic_database.db`.
 - `test`: enables commands marked with `debug: true`, disables hot reload, uses error-level logging and uses an in-memory application database.
 
-Only commands explicitly marked with `debug: true` are environment-specific. No current command modules use that marker, so the debug-command filter is available without hiding any existing commands.
+Only commands explicitly marked with `debug: true` are environment-specific. No current command modules use that marker so the debug-command filter is available without hiding any existing commands.
 
 ## Project structure
 
@@ -258,6 +373,7 @@ The main code lives under [src](src) and the folders are organized like this:
 | [src/monitoring](src/monitoring) | Health checks and metrics collection                                               |
 | [src/security](src/security)     | Audit logging and security-related utilities                                       |
 | [src/validation](src/validation) | Input validation                                                                   |
+| [src/assets](src/assets)         | Bundled image assets for menus, level-ups and group participant messages           |
 | [src/data](src/data)             | Where Economy Database gets created and lives                                      |
 | [types](types)                   | TypeScript declarations for project dependencies and modules                       |
 
@@ -269,7 +385,7 @@ The command registry automatically loads command modules from the category folde
 - RPG & Combat: `!fight`, `!rpghunt`, `!classselect`, `!train`, `!equip`, `!unequip`, `!togglelevelup`, `!profile`
 - Economy: `!balance`, `!daily`, `!weekly`, `!monthly`, `!yearly`, `!work`, `!beg`, `!scavenge`, `!deliver`, `!deposit`, `!withdraw`, `!pay`, `!inventory`, `!transactions`, `!leaderboard`, `!shop`, `!fish`, `!hunt`, `!mine`, `!rob`, `!robbank`, `!stats`, `!sell`, `!use`, `!interest`, `!gift`, `!heist`, `!bounty`, `!invest`, `!networth`, `!vault`, `!career`, `!craft`
 - Gambling: `!coinflip`, `!dice`, `!roulette`, `!slots`, `!crash`, `!blackjack`, `!higherlower`, `!poker`, `!baccarat`, `!mines`, `!plinko`, `!derby`, `!keno`, `!wheel`, `!limbo`, `!war`, `!cups`, `!cashout`
-- Tools: `!bible`, `!calculate`, `!decode`, `!define`, `!directions`, `!encode`, `!image`, `!name`, `!search`, `!songrecommendation`, `!wallpaper`, `!weather`, `!wiki`
+- Tools: `!bible`, `!calculate`, `!decode`, `!define`, `!directions`, `!encode`, `!image`, `!name`, `!search`, `!songrecommendation`, `!deep`, `!chipmunk`, `!robot`, `!echo`, `!reverb`, `!bass`, `!nightcore`, `!underwater`, `!radio`, `!megaphone`, `!wallpaper`, `!weather`, `!wiki`
 - Downloader: `!play`
 - Maker: `!sticker`, `!brat`, `!hd`
 - Newsletter: `!newslettermanage`, `!newsletteractions`
@@ -279,7 +395,7 @@ The command registry automatically loads command modules from the category folde
 - Group: `!ginfo`, `!groupcreate`, `!grouplist`, `!tagall`, `!mute`, `!unmute`, `!promote`, `!demote`, `!kick`, `!leave`, `!link`, `!groupmode`, `!join`, `!admins`, `!setname`, `!setdesc`, `!lock`, `!unlock`, `!add`, `!ephemeral`, `!revoke`, `!groupinvite`, `!grouprequest`, `!groupv4`
 - Owner: `!mode`, `!participantson`, `!participantsoff`, `!promoterdemoteon`, `!promoterdemoteoff`, `!welcomegoodbyeon`, `!welcomegoodbyeoff`, `!additem`, `!removeitem`, `!setbalance`, `!resetbalances`, `!resetcooldown`, `!ban`, `!unban`
 
-The menu is generated from the live command registry, so newly added command files appear automatically without manual menu updates.
+The menu is generated from the live command registry so newly added command files appear automatically without manual menu updates.
 
 ### Operating modes
 
@@ -309,6 +425,14 @@ npm run test
 npm run lint
 ```
 
+```bash
+npm run typecheck
+```
+
+```bash
+npm run format:check
+```
+
 For the Jest coverage report and configured coverage thresholds run:
 
 ```bash
@@ -335,19 +459,24 @@ export default {
 };
 ```
 
-The command loader scans each folder and picks up new files automatically, so adding a new module usually only requires creating the file.
+The command loader scans each folder and picks up new files automatically so adding a new module usually only requires creating the file.
 
 ### Useful helpers
 
 - `text(message)` sends a plain text reply.
 - `mention(text, mentions)` sends a reply with mentions.
+- `contact(displayName, phoneNumbers)` sends a contact card reply.
 - `react(emoji, key)` reacts to a message.
 - `edit(key, text)` edits an existing outgoing message.
-- `image(source, caption, mimetype)` sends an image message from a URL or buffer. The MIME type is optional.
+- `image(source, caption, mimetype, mentions)` sends an image message from a URL or buffer. The caption, MIME type and mentions are optional.
 - `sticker(buffer)` sends a sticker buffer as a quoted sticker message.
 - `voice(audio, waveform, seconds)` sends a WhatsApp voice note using an Opus payload with `ptt: true` and waveform metadata for voice commands.
-- `getTarget(msg)` returns the first mentioned user or the sender of a quoted message or `null` when no target is present.
-- `resolveSender(msg)` returns the message sender and handles group participants and LID fallbacks.
+- `sonic` and `msg` expose the current Baileys socket and incoming message object.
+
+Additional utilities exported from [src/utils/utils.js](src/utils/utils.js):
+
+- `getTarget(msg, sonic)` returns the first mentioned user or the sender of a quoted message or `null` when no target is present (pass `sonic` to resolve LIDs in groups).
+- `resolveSender(msg, sonic)` returns the message sender and handles group participants and LID fallbacks.
 
 In development, command files are watched and reloaded automatically. Edit,
 add or delete a JavaScript file under `src/commands` and use the command again
@@ -359,7 +488,7 @@ deleted command aliases. Set `NODE_ENV=production` to disable this watcher.
 
 Voice commands process a sent or quoted audio message with the system `ffmpeg`
 executable or the executable configured with `FFMPEG_PATH`. FFmpeg must include
-the `libopus` encoder; see [FFmpeg for voice commands](#ffmpeg-for-voice-commands)
+the `libopus` encoder; see [Setup](#setup)
 for installation and verification steps by operating system.
 
 Each command sends a WhatsApp-compatible mono Opus voice note with a generated
@@ -383,78 +512,63 @@ waveform. No `audio-decode` package is required.
 
 ### Termux (Android)
 
-Run Sonic on your Android device using Termux:
+Install Termux from [F-Droid](https://f-droid.org/packages/com.termux/) or [GitHub](https://github.com/termux/termux-app/releases). Avoid the Google Play build.
 
-1. **Install Termux** from F-Droid or Google Play Store
-2. **Update and install dependencies**
+#### Install
 
-   Sonic requires **Node.js 22.17+**. SQLite is provided by Node’s built-in `node:sqlite` module (no native addon or compiler toolchain required).
+```bash
+curl -fsSLO https://raw.githubusercontent.com/xodo2fast4u/sonic-bot/main/termux-setup.sh && bash termux-setup.sh
+```
 
-   ```bash
-   pkg update && pkg upgrade
-   ```
+#### Start and pair
 
-   ```bash
-   pkg install nodejs-lts git ffmpeg
-   ```
+```bash
+cd ~/sonic-bot
+```
 
-3. **Clone and setup Sonic**
+```bash
+termux-wake-lock
+```
 
-   ```bash
-   git clone https://github.com/xodo2fast4u/sonic-bot.git
-   ```
+```bash
+npm start
+```
 
-   ```bash
-   cd sonic-bot
-   ```
+Enter your number with the country code and no `+`. Copy the code from the terminal, switch to WhatsApp, open Linked devices, choose Link with phone number and paste it.
 
-   ```bash
-   npm i
-   ```
+If Android offers to stop battery optimization for Termux, allow it. Otherwise turn it off for Termux in your phone settings.
 
-4. **Create and setup .env file**
+The prefix is `!`. To use `.` instead, run this before starting. It replaces any existing `.env` file.
 
-   ```bash
-   touch .env
-   ```
+```bash
+echo "SONIC_PREFIX=." > .env
+```
 
-   ```bash
-   printf 'SONIC_PREFIX=.\nOWNER_NUMBER=\nFFMPEG_PATH=ffmpeg\n' > .env
-   ```
+#### Update
 
-   If FFmpeg is installed in a non-default location on Termux, set the absolute path instead:
+```bash
+cd ~/sonic-bot
+```
 
-   ```bash
-   printf 'SONIC_PREFIX=.\nOWNER_NUMBER=\nFFMPEG_PATH=/data/data/com.termux/files/usr/bin/ffmpeg\n' > .env
-   ```
+```bash
+git pull
+```
 
-5. **Keep Termux active**
+```bash
+npm install --omit=dev
+```
 
-   Before starting Sonic, acquire a wake lock so Android is less likely to suspend the Termux process while you switch to other apps or turn the screen off. This helps keep Sonic active while it is running in the background.
+#### Stop
 
-   ```bash
-   termux-wake-lock
-   ```
+Press `Ctrl` and `C`, then release the wake lock.
 
-6. **Run Sonic**
+```bash
+termux-wake-unlock
+```
 
-   ```bash
-   npm start
-   ```
+#### Termux closes with signal 9
 
-   Node may print an `ExperimentalWarning` for `node:sqlite` until the API is marked stable. That warning is informational and does not change Sonic’s behavior.
-
-7. **Pair WhatsApp** as usual
-
-   When you no longer need Sonic running, release the wake lock:
-
-   ```bash
-   termux-wake-unlock
-   ```
-
-**Recommended:**
-
-- `termux-wake-lock` will show a pop-up to disable Android battery optimization for Termux if you intend to keep Sonic running for long periods if the pop-up does not show up, manually disable Android battery optimization for Termux. Android may otherwise suspend or terminate Termux independently of the wake lock.
+Android 12 and newer can kill background processes. On Android 14 and newer, turn on **Disable child process restrictions** in Developer options. Some phones place or name this setting differently.
 
 ### Cloud hosting
 
@@ -462,7 +576,7 @@ Sonic can also be deployed on services such as [Optiklink](https://optiklink.net
 
 1. Upload the repository contents.
 2. Install dependencies with `npm install`.
-3. Set the required environment variable `SONIC_PREFIX`.
+3. Optionally set `SONIC_PREFIX` (defaults to `!`).
 4. Start the bot with `npm start`.
 
 ## Troubleshooting
@@ -525,10 +639,14 @@ Quick start:
    npm run test
    ```
 
-5. Format and typecheck:
+5. Format, lint and typecheck:
 
    ```bash
    npm run format
+   ```
+
+   ```bash
+   npm run lint
    ```
 
    ```bash

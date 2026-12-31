@@ -24,20 +24,20 @@ describe('YouTube to MP3 converter', () => {
     await rm(outputDir, { recursive: true, force: true });
   });
 
-  test('uses ETA Cloud auth, follows conversion redirects, and downloads the MP3', async () => {
+  test('uses the landing-page token, follows conversion redirects, and downloads the MP3', async () => {
     const fetchMock = jest.spyOn(globalThis, 'fetch');
-    const encodedKey = Buffer.from('test-api-key').toString('base64').split('').reverse().join('');
     fetchMock
       .mockResolvedValueOnce({
         ok: true,
         status: 200,
         url: 'https://y2mate.to/',
-        text: async () => `<script>var apiKey = decodeKey('${encodedKey}')</script>`,
+        text: async () =>
+          '<script>var token = {"signature":"test-signature","expires":1893456000};</script>',
       })
-      .mockResolvedValueOnce(jsonResponse({ err: 0, key: 'bearer-token', geo: '0' }))
       .mockResolvedValueOnce(
         jsonResponse({
           convertURL: 'https://oooooc.etacloud.org/api/v1/convert?sig=initial-signature',
+          geo: '0',
         }),
       )
       .mockResolvedValueOnce(
@@ -66,25 +66,22 @@ describe('YouTube to MP3 converter', () => {
 
     expect(result.filename).toBe('Test Track.mp3');
     expect(await readFile(result.filePath)).toEqual(Buffer.from('mp3 data'));
-    expect(fetchMock).toHaveBeenCalledTimes(6);
+    expect(fetchMock).toHaveBeenCalledTimes(5);
 
-    const authUrl = new URL(String(fetchMock.mock.calls[1]?.[0]));
-    expect(authUrl.origin).toBe('https://eta.etacloud.org');
-    expect(authUrl.pathname).toBe('/api/v1/auth');
-    expect(authUrl.searchParams.get('api_key')).toBe('test-api-key');
+    const initUrl = new URL(String(fetchMock.mock.calls[1]?.[0]));
+    expect(initUrl.origin).toBe('https://eta.etacloud.org');
+    expect(initUrl.pathname).toBe('/api/v1/init');
     expect(fetchMock.mock.calls[1]?.[1]?.headers).toMatchObject({
+      'X-Init-Token': 'test-signature,1893456000',
       Origin: 'https://y2mate.to',
       Referer: 'https://y2mate.to/',
     });
 
-    const initOptions = fetchMock.mock.calls[2]?.[1];
-    expect(initOptions?.headers).toMatchObject({ Authorization: 'Bearer bearer-token' });
-
-    const redirectUrl = new URL(String(fetchMock.mock.calls[4]?.[0]));
+    const redirectUrl = new URL(String(fetchMock.mock.calls[3]?.[0]));
     expect(redirectUrl.searchParams.get('v')).toBe('aKQXLbTTkes');
     expect(redirectUrl.searchParams.get('f')).toBe('mp3');
 
-    const downloadUrl = new URL(String(fetchMock.mock.calls[5]?.[0]));
+    const downloadUrl = new URL(String(fetchMock.mock.calls[4]?.[0]));
     expect(downloadUrl.searchParams.get('r')).toBe('y2mate.to');
   });
 });

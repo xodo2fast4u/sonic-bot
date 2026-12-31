@@ -1,6 +1,7 @@
 import { readFileSync } from 'fs';
 import logger from '../utils/logger.js';
 import { getErrorMessage } from '../utils/error-message.js';
+import { send } from '../utils/utils.js';
 import { getGroupParticipantMessageState } from './state.js';
 import { shouldSendGroupParticipantMessages } from '../services/mode-service.js';
 
@@ -91,11 +92,7 @@ export const handleGroupParticipantsUpdate = async (sonic, update) => {
 
     const caption = buildBatchMessage(actionKey, usernames, groupName);
 
-    await sonic.sendMessage(id, {
-      image: participantImages[actionKey],
-      caption,
-      mentions: participantJids,
-    });
+    await send.viewOnceImage(sonic, id, participantImages[actionKey], caption, participantJids);
   } catch (err) {
     logger.error(`Error handling group participants update: ${getErrorMessage(err)}`);
   }

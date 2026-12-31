@@ -31,6 +31,7 @@ src/
 ├── monitoring/        # Health checks and metrics
 ├── security/          # Audit logging
 ├── validation/        # Input validation
+├── assets/            # Bundled image assets
 └── utils/             # Shared utility functions
 tests/
 ├── commands/          # Command tests
@@ -121,7 +122,10 @@ export default {
   relevant WhatsApp context. Add or update tests when observable behavior
   changes.
 - Keep command category index files and helper modules consistent with the
-  current category conventions; discovery rules may exclude index files.
+  current category conventions. The registry excludes `index.js` from discovery
+  and skips files that export no valid command objects; modules may also
+  default-export an array of command objects (for example,
+  `src/commands/tools/voice.js`) or named command exports.
 
 ## 6. Persistence, Configuration and Security
 

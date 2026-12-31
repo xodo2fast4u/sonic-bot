@@ -54,7 +54,7 @@ describe('handleGroupParticipantsUpdate', () => {
       expect(sonic.groupMetadata).toHaveBeenCalledWith('group@g.us');
       expect(sonic.sendMessage).toHaveBeenCalledWith(
         'group@g.us',
-        expect.objectContaining({ caption, mentions }),
+        expect.objectContaining({ caption, mentions, viewOnce: true }),
       );
       expect(Buffer.isBuffer(sonic.sendMessage.mock.calls[0][1].image)).toBe(true);
     },
@@ -135,7 +135,31 @@ describe('handleGroupParticipantsUpdate', () => {
     expect(sonic.sendMessage).not.toHaveBeenCalled();
   });
 
-  test('reports socket failures without rejecting the update handler', async () => {
+  test('falls back to the caption as text when the view-once image send fails', async () => {
+    sonic.sendMessage
+      .mockRejectedValueOnce(new Error('view-once send failed'))
+      .mockResolvedValueOnce({ key: { id: 'fallback' } });
+
+    await expect(
+      handleGroupParticipantsUpdate(sonic, {
+        id: 'group@g.us',
+        action: 'remove',
+        participants: ['111@s.whatsapp.net'],
+      }),
+    ).resolves.toBeUndefined();
+
+    expect(sonic.sendMessage).toHaveBeenNthCalledWith(
+      2,
+      'group@g.us',
+      expect.objectContaining({
+        text: 'Goodbye @111! 👋',
+        mentions: ['111@s.whatsapp.net'],
+      }),
+    );
+    expect(logger.error).not.toHaveBeenCalled();
+  });
+
+  test('reports failures when both the view-once image and text fallback fail', async () => {
     sonic.sendMessage.mockRejectedValue(new Error('send failed'));
 
     await expect(

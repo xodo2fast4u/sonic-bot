@@ -30,7 +30,7 @@ const CONFIG_SCHEMA = {
     type: 'string',
     required: true,
     pattern: /^\d+\.\d+\.\d+$/,
-    default: '4.5.3',
+    default: '4.5.4',
   },
   authDir: {
     type: 'string',

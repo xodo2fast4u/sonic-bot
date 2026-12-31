@@ -3,6 +3,8 @@ import { downloadMediaMessage, extractMessageContent } from 'baileys';
 import { emoji as e } from '../../config/config.js';
 import { getErrorMessage } from '../../utils/error-message.js';
 
+const FFMPEG = process.env['FFMPEG_PATH'] || 'ffmpeg';
+
 /**
  * Finds a direct or quoted image message.
  * @param {import('baileys').WAMessage} msg
@@ -37,7 +39,7 @@ const getImageSource = (msg) => {
 /** @param {Buffer} imageBuffer @returns {Promise<Buffer>} */
 const enhanceImage = (imageBuffer) => {
   return new Promise((resolve, reject) => {
-    const ffmpeg = spawn('ffmpeg', [
+    const ffmpeg = spawn(FFMPEG, [
       '-hide_banner',
       '-loglevel',
       'error',
